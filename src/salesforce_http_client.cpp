@@ -169,15 +169,17 @@ private:
 			auto err = res.error();
 			if (err == httplib::Error::SSLServerVerification) {
 #ifdef __APPLE__
-				// macOS ships no OpenSSL-style CA bundle (trust lives in the
-				// Keychain), so OpenSSL's default verify paths often resolve to
-				// nothing. Point it at a bundle via SSL_CERT_FILE. Verification
-				// stays ON — this is guidance, not a bypass.
-				return TransportError("TLS certificate verification failed. On macOS, OpenSSL has "
-				                      "no default CA bundle; set SSL_CERT_FILE to one and retry, "
-				                      "e.g. export SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem "
-				                      "(or a certifi bundle: export "
-				                      "SSL_CERT_FILE=$(python3 -m certifi))");
+				// The vcpkg OpenSSL is built with OPENSSLDIR=/etc/ssl, so on macOS
+				// the default verify paths resolve to the system /etc/ssl/cert.pem
+				// and public CAs (Salesforce included) verify with no setup. What
+				// OpenSSL does NOT see is a root that lives only in the Keychain
+				// (e.g. a corporate TLS-inspection proxy). Verification stays
+				// ON — this is guidance, not a bypass.
+				return TransportError("TLS certificate verification failed (untrusted, expired, or "
+				                      "wrong-host certificate; by default OpenSSL trusts the macOS "
+				                      "system bundle /etc/ssl/cert.pem). If your network uses a custom "
+				                      "root CA that is only in the macOS Keychain (e.g. a TLS-inspecting "
+				                      "proxy), export it to a PEM bundle and set SSL_CERT_FILE to it");
 #else
 				return TransportError("TLS certificate verification failed");
 #endif

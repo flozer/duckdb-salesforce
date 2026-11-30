@@ -90,8 +90,7 @@ The connector already provides:
 Ordered working queue (2026-10-26; operational detail lives in the
 maintainer's working notes, not here):
 
-1. **Smaller and evidence-gated items.** macOS live TLS validation (or a
-   trust-store path); Report Bridge follow-ups gated on real org fixtures
+1. **Smaller and evidence-gated items.** Report Bridge follow-ups gated on real org fixtures
    (new report-type→object pairs, `reportTypeMetadata` resolution, real
    ADDRESS/PHONE token entries); relationship-graph extensions (deep child
    graphs, cardinality/junction typing, feeding the Report Bridge once
@@ -329,8 +328,14 @@ Acceptance:
 
 ### 9. macOS Live TLS Validation Or Trust Store Support
 
-The macOS CI proves build and offline tests. Live Salesforce TLS on macOS remains
-documented but not validated.
+**Status (2026-11-29): validated, no code change needed.** A maintainer-run
+macOS check showed the existing OpenSSL path verifies Salesforce with no setup
+(vcpkg `OPENSSLDIR=/etc/ssl` + macOS `/etc/ssl/cert.pem`). `SSL_CERT_FILE`
+remains documented only for Keychain-only roots (corporate proxies); a Keychain
+trust-store path stays optional.
+
+Original note: the macOS CI proves build and offline tests. Live Salesforce TLS
+on macOS was documented but not validated.
 
 Options:
 

@@ -71,26 +71,28 @@ community, então ainda não existe um `INSTALL ... FROM community`.
 ### macOS: bundle de certificados TLS
 
 A extensão **sempre** verifica o certificado TLS do servidor — não existe
-flag insegura para desligar essa checagem em nenhuma plataforma. No macOS,
-porém, o OpenSSL (compilado via `vcpkg`) **não** traz um CA bundle padrão e
-**não** lê o Keychain do macOS. Por causa disso, um `ATTACH` *live* pode
-falhar na verificação de certificado.
+flag insegura para desligar essa checagem em nenhuma plataforma. No macOS
+**não é preciso configurar nada**: o OpenSSL (compilado via `vcpkg`) usa
+`/etc/ssl` como diretório padrão, e o macOS já traz o bundle de CAs do sistema
+em `/etc/ssl/cert.pem`, então o certificado do Salesforce é verificado sem
+nenhum passo extra.
 
-A solução é apontar o OpenSSL para um CA bundle através da variável de
-ambiente `SSL_CERT_FILE` (o OpenSSL também respeita `SSL_CERT_DIR`). Isso
-apenas escolhe as âncoras de confiança — a verificação continua **ligada**,
-não é um bypass:
+A única exceção: o OpenSSL **não** lê o Keychain do macOS. Se a sua rede usa
+uma CA raiz que existe só no Keychain (tipicamente um proxy corporativo com
+inspeção TLS), monte um bundle com as raízes do sistema mais as do Keychain e
+aponte `SSL_CERT_FILE` para ele. Isso apenas escolhe as âncoras de confiança —
+a verificação continua **ligada**, não é um bypass:
 
 ```bash
-export SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem   # bundle do OpenSSL via Homebrew
-export SSL_CERT_FILE=$(python3 -m certifi)                     # bundle certifi do Python
+{ cat /etc/ssl/cert.pem
+  security find-certificate -a -p /Library/Keychains/System.keychain
+} > ~/.duckdb-salesforce-ca.pem
+export SSL_CERT_FILE=~/.duckdb-salesforce-ca.pem
 ```
 
-Um `ATTACH` live que falha a verificação no macOS já imprime exatamente essa
-sugestão na mensagem de erro. **Linux** e **Windows** não precisam disso: o
-Linux usa o bundle do sistema e o Windows usa o trust store do SO. Um trust
-store zero-config baseado no Keychain do macOS é um follow-up planejado, ainda
-não entregue.
+Um `ATTACH` live que falha a verificação no macOS imprime essa dica na
+mensagem de erro. **Linux** e **Windows** não precisam disso: o Linux usa o
+bundle do sistema e o Windows usa o trust store do SO.
 
 ## 3. Conectar ao Salesforce
 
@@ -1200,5 +1202,5 @@ Conheça estes limites antes de construir sobre a extensão:
 - **Os PK chunks não têm ordem global** e podem ser desiguais ou vazios.
 - **As plataformas validadas no CI** são `linux_amd64` + `windows_amd64`
   (baseline) e `osx_arm64` (extra); `osx_amd64`, outros ARM e wasm ainda não
-  foram validados. TLS ao vivo no macOS não é verificado (use `SSL_CERT_FILE`).
+  foram validados. TLS ao vivo no macOS foi validado pelo mantenedor, não no CI.
 - **Ainda não está no catálogo community**, e o projeto é **pré-1.0**.

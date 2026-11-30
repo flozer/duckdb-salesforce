@@ -47,24 +47,30 @@ Common: `git`, CMake ≥ 3.5, a C++17 compiler, OpenSSL.
 - **Windows**: Visual Studio Build Tools (MSVC + CMake + Ninja) and vcpkg.
   OpenSSL is resolved via the vcpkg manifest (`vcpkg.json`), triplet
   `x64-windows-static` (must match DuckDB's `/MT` runtime).
-- **macOS (Apple Silicon / `osx_arm64`)**: Xcode command-line tools + CMake;
-  OpenSSL via vcpkg. The `osx_arm64` build + offline tests are validated by CI.
-  ⚠️ **Live-TLS caveat**: OpenSSL-via-vcpkg does not read the macOS **Keychain**,
-  so a *live* `ATTACH` may fail certificate verification. CI only runs the
-  offline mock suite, so this is not exercised there. Until the macOS trust
-  store is wired up (planned follow-up), point OpenSSL at a CA bundle via the
-  `SSL_CERT_FILE` environment variable — OpenSSL reads it (and `SSL_CERT_DIR`)
-  at runtime, and verification stays **on**:
+- **macOS (Apple Silicon / `osx_arm64`)**: Xcode command-line tools, plus
+  `brew install cmake ninja pkgconf` and a vcpkg checkout for OpenSSL
+  (`VCPKG_TOOLCHAIN_PATH=<vcpkg>/scripts/buildsystems/vcpkg.cmake GEN=ninja
+  make release`). The `osx_arm64` build + offline tests are validated by CI.
+  **Live TLS works with no setup**: the vcpkg OpenSSL is built with
+  `OPENSSLDIR=/etc/ssl`, and macOS ships the system CA bundle at
+  `/etc/ssl/cert.pem`, so Salesforce's certificate verifies out of the box
+  (maintainer-verified 2026-11-29 on the community build and a local build;
+  untrusted, self-signed, and expired certificates are still rejected).
+  OpenSSL does **not** read the macOS **Keychain**, so a root CA that exists
+  *only* there — typically a corporate TLS-inspecting proxy — is not trusted.
+  In that case build a bundle with the system roots plus the Keychain roots and
+  point `SSL_CERT_FILE` at it (verification stays **on**; this only selects
+  trust anchors):
 
   ```sh
-  # Homebrew OpenSSL bundle:
-  export SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem
-  # …or the Python certifi bundle:
-  export SSL_CERT_FILE=$(python3 -m certifi)
+  { cat /etc/ssl/cert.pem
+    security find-certificate -a -p /Library/Keychains/System.keychain
+  } > ~/.duckdb-salesforce-ca.pem
+  export SSL_CERT_FILE=~/.duckdb-salesforce-ca.pem
   ```
 
-  A live `ATTACH` that fails verification on macOS now prints this exact
-  suggestion in the error message.
+  A live `ATTACH` that fails verification on macOS prints this hint in the
+  error message.
 
 CI validates build + the offline (mock) test suite on **linux_amd64,
 windows_amd64, and osx_arm64** across DuckDB **v1.5.6, v2.0.0, and v2.0.1** —
