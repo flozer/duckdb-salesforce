@@ -4,6 +4,11 @@
 
 require salesforce
 
+# Offline mock-only file: clear the runner's default "HTTP"/"Unable to connect"
+# skip list so an extension error mentioning HTTP fails the test instead of
+# skipping the rest of the file (#98).
+set ignore_error_messages
+
 # All cases below MUST set the mock before ATTACH so CI never opens a network
 # connection. The live transport is exercised only by the gated
 # salesforce_oauth_live.test (require-env).

@@ -7,6 +7,11 @@
 
 require salesforce
 
+# Offline mock-only file: clear the runner's default "HTTP"/"Unable to connect"
+# skip list so an extension error mentioning HTTP fails the test instead of
+# skipping the rest of the file (#98).
+set ignore_error_messages
+
 statement ok
 SET sf_mock_token_status = 200;
 
