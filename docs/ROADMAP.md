@@ -90,8 +90,8 @@ The connector already provides:
 Ordered working queue (2026-10-26; operational detail lives in the
 maintainer's working notes, not here):
 
-1. **Smaller and evidence-gated items.** Report Bridge follow-ups gated on real org fixtures
-   (new report-type→object pairs, `reportTypeMetadata` resolution, real
+1. **Smaller and evidence-gated items.** Report Bridge follow-ups gated on
+   real org fixtures (new report-type→object pairs, `reportTypeMetadata` resolution, real
    ADDRESS/PHONE token entries); relationship-graph extensions (deep child
    graphs, cardinality/junction typing, feeding the Report Bridge once
    proven safe); factual corrections to the main body of

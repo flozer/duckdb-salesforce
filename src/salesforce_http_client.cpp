@@ -179,7 +179,8 @@ private:
 				                      "wrong-host certificate; by default OpenSSL trusts the macOS "
 				                      "system bundle /etc/ssl/cert.pem). If your network uses a custom "
 				                      "root CA that is only in the macOS Keychain (e.g. a TLS-inspecting "
-				                      "proxy), export it to a PEM bundle and set SSL_CERT_FILE to it");
+				                      "proxy), append it to a copy of /etc/ssl/cert.pem and set "
+				                      "SSL_CERT_FILE to that combined bundle (see docs/INSTALL.md)");
 #else
 				return TransportError("TLS certificate verification failed");
 #endif
