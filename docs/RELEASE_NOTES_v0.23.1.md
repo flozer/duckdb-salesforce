@@ -72,7 +72,17 @@ DuckDB submodule v1.5.6 `069cc9f9`): offline suite passed, 60 test cases and
 
 ### Official CI run record
 
-PENDING - filled in after the `main` run.
+`MainDistributionPipeline.yml` run [46333306814](https://github.com/flozer/duckdb-salesforce/actions/runs/46333306814)
+on `main` at `6147a85` completed successfully: **9/9 platform jobs passed** (3
+DuckDB refs x 3 platforms). The 3 per-ref `Generate matrix` jobs also passed;
+the 3 `matrix.duckdb_arch` jobs are expected template placeholders and are
+skipped.
+
+| Platform | DuckDB v1.5.6 | DuckDB v2.0.0 | DuckDB v2.0.1 |
+|---|---:|---:|---:|
+| `linux_amd64` | pass | pass | pass |
+| `windows_amd64` | pass | pass | pass |
+| `osx_arm64` | pass | pass | pass |
 
 ## Gates
 
