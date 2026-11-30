@@ -12,7 +12,20 @@ project does not yet follow strict Semantic Versioning (see
 release that was purely a provenance/version-metadata fix, not a semver patch
 in the strict sense).
 
-## [v0.23.0](docs/RELEASE_NOTES_v0.23.0.md) — 2026-11-27
+## [v0.23.1](docs/RELEASE_NOTES_v0.23.1.md) — 2026-11-29
+
+- **macOS live TLS validated** (PR #100): it works with no setup, because the
+  vcpkg OpenSSL uses `OPENSSLDIR=/etc/ssl` and macOS ships `/etc/ssl/cert.pem`.
+  Docs no longer require `SSL_CERT_FILE`. They keep it only for Keychain-only
+  roots (corporate proxies), with a combined-bundle recipe.
+- macOS TLS error hint corrected: it no longer points at a Homebrew path that
+  may not exist, and it tells the user to combine a custom root with the system
+  bundle.
+- First published release of the v0.23.x line; it includes all of v0.23.0,
+  which was never tagged. Supported matrix unchanged: **{v1.5.6, v2.0.0,
+  v2.0.1}**.
+
+## [v0.23.0](docs/RELEASE_NOTES_v0.23.0.md) — 2026-11-27 (not tagged; ships in v0.23.1)
 
 - **Report Bridge: fixture-backed column token map** (R-008). Report builtin
   tokens now resolve for org-proven pairs: Contact `ADDRESS2_CITY/STATE/

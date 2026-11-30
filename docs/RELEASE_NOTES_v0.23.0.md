@@ -86,7 +86,8 @@ on `9aef383`: 9/9 platform jobs passed.
 
 ### Official CI run record
 
-PENDING - filled in after the `main` run.
+Not recorded: v0.23.0 was never tagged or published. Its content ships in
+[v0.23.1](RELEASE_NOTES_v0.23.1.md), whose notes carry the official CI run.
 
 ## Gates
 
