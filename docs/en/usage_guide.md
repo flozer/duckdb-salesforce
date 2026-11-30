@@ -69,25 +69,27 @@ so there is no `INSTALL ... FROM community` yet.
 ### macOS: TLS certificate bundle
 
 The extension always verifies the TLS server certificate when it talks to
-Salesforce. There is no insecure flag, ever. On macOS the OpenSSL that the
-extension is built against (via vcpkg) ships **no default CA bundle** and does
-**not** read the macOS Keychain, so a *live* `ATTACH` can fail certificate
-verification with no trust anchors to check against.
+Salesforce. There is no insecure flag, ever. On macOS **no setup is needed**:
+the OpenSSL the extension is built against (via vcpkg) uses `/etc/ssl` as its
+default directory, and macOS ships the system CA bundle at `/etc/ssl/cert.pem`,
+so Salesforce's certificate verifies out of the box.
 
-The fix is to point OpenSSL at a CA bundle through the `SSL_CERT_FILE`
-environment variable (OpenSSL also honors `SSL_CERT_DIR` for a directory of
-certificates). This only *selects* the trust anchors — verification stays ON,
-it is not a bypass:
+The one exception: OpenSSL does **not** read the macOS Keychain. If your
+network uses a root CA that exists only in the Keychain (typically a corporate
+TLS-inspecting proxy), build a bundle with the system roots plus the Keychain
+roots and point `SSL_CERT_FILE` at it. This only *selects* the trust anchors —
+verification stays ON, it is not a bypass:
 
 ```bash
-export SSL_CERT_FILE=$(brew --prefix)/etc/openssl@3/cert.pem   # Homebrew OpenSSL bundle
-export SSL_CERT_FILE=$(python3 -m certifi)                     # Python certifi bundle
+{ cat /etc/ssl/cert.pem
+  security find-certificate -a -p /Library/Keychains/System.keychain
+} > ~/.duckdb-salesforce-ca.pem
+export SSL_CERT_FILE=~/.duckdb-salesforce-ca.pem
 ```
 
-A live `ATTACH` that fails verification on macOS now prints this exact
-suggestion in the error message. Linux and Windows need no such step: Linux
-uses the system bundle and Windows uses the OS trust store. A zero-config macOS
-Keychain trust store is a planned follow-up, not yet shipped.
+A live `ATTACH` that fails verification on macOS prints this hint in the error
+message. Linux and Windows need no such step: Linux uses the system bundle and
+Windows uses the OS trust store.
 
 ## 3. Connect to Salesforce
 
@@ -1179,5 +1181,5 @@ Know these boundaries before you build on the extension:
 - **PK chunks have no global order**, and may be uneven or empty.
 - **CI-validated platforms** are `linux_amd64` + `windows_amd64` (baseline) and
   `osx_arm64` (extra); `osx_amd64`, other ARM, and wasm are not validated yet.
-  Live Salesforce TLS on macOS is unverified (use `SSL_CERT_FILE`).
+  Live Salesforce TLS on macOS is maintainer-verified, not CI-verified.
 - **Not yet on community-extensions**, and the project is **pre-1.0**.

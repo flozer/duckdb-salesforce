@@ -171,6 +171,14 @@ Done as a local audit. **No PR/push/branch on `duckdb/community-extensions`.**
      `Security.framework` (`SecTrustCopyAnchorCertificates`), mirroring the
      Windows `wincrypt` path, for zero-config live use. Implement only when a
      macOS compile/test cycle is available.
+   - **Update 2026-11-29 — gap closed by evidence.** Maintainer-run on an M1
+     (community v0.22.1 and local v0.23.0, DuckDB v2.0.1): with no
+     `SSL_CERT_FILE`, TLS to `login.salesforce.com` verifies, because the vcpkg
+     OpenSSL has `OPENSSLDIR=/etc/ssl` and macOS ships `/etc/ssl/cert.pem`.
+     Self-signed / expired / untrusted-root hosts are rejected, and pointing
+     `SSL_CERT_FILE`/`SSL_CERT_DIR` at a nonexistent path makes Salesforce fail
+     too (negative control). Option B now only matters for Keychain-only roots
+     (corporate proxies); docs and the error hint were corrected accordingly.
 6. ℹ️ **Signing** — community extensions are signed by DuckDB's pipeline; local
    builds stay unsigned (documented in INSTALL.md). No action until submission.
 7. ℹ️ **Submission mechanics** — a PR to `duckdb/community-extensions` adds

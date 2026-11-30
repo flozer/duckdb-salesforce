@@ -44,10 +44,11 @@ The two sensitive credentials are `client_secret` and `refresh_token`
    password are **forbidden**.
 5. **TLS always on.** All Salesforce traffic uses HTTPS with certificate
    verification enabled. No `verify=false` / insecure-TLS escape hatch ships
-   in any build. On macOS, OpenSSL (via vcpkg) has no default CA bundle; point
-   it at one with `SSL_CERT_FILE` (see docs/INSTALL.md). This selects *which*
-   trust anchors to verify against — it is **not** a bypass; verification
-   remains on regardless.
+   in any build. On macOS, OpenSSL (via vcpkg) verifies against the system
+   bundle at `/etc/ssl/cert.pem` with no setup; it does not read the Keychain,
+   so a Keychain-only root (e.g. a corporate proxy) needs a bundle passed via
+   `SSL_CERT_FILE` (see docs/INSTALL.md). This selects *which* trust anchors to
+   verify against — it is **not** a bypass; verification remains on regardless.
 
 ## Credential hygiene for users
 
