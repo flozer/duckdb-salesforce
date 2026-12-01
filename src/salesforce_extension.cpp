@@ -293,17 +293,18 @@ static void LoadInternal(ExtensionLoader &loader) {
 	                  {"sync"});
 
 	// User-callable scan (backlog B): salesforce_scan(catalog, object
-	// [, where]) with per-call named-parameter overrides (query_mode/
+	// [, filter := ...]) with per-call named-parameter overrides (query_mode/
 	// transport/chunks). Schema from the describe at bind; plan pushdown and
-	// safety rules identical to catalog tables; where is validated raw SOQL.
-	RegisterDescribed(loader, GetSalesforceScanUserFunction(), {"catalog", "object", "where"},
+	// safety rules identical to catalog tables; filter is validated raw SOQL.
+	RegisterDescribed(loader, GetSalesforceScanUserFunction(), {"catalog", "object"},
 	                  "Scans an sObject directly using the credentials of an attached catalog, "
-	                  "without the catalog table layer. The optional where argument is raw SOQL "
-	                  "appended to the query (no ';', no nested SELECT); projection and plan "
-	                  "predicates push down as on catalog tables. Named parameters query_mode "
+	                  "without the catalog table layer. The optional named parameter filter is raw "
+	                  "SOQL appended to the WHERE clause (no ';', no nested SELECT); projection and "
+	                  "plan predicates push down as on catalog tables. Named parameters query_mode "
 	                  "('query'/'queryAll'), transport ('rest'/'bulk'/'auto') and chunks (1-8) "
 	                  "override per call without touching session settings.",
-	                  {"SELECT * FROM salesforce_scan('sf', 'Lead', where := 'Status 'Open'') LIMIT 10;"}, {"query"});
+	                  {"SELECT Id, Name FROM salesforce_scan('sf', 'Lead', filter := 'Status = ''Open''') LIMIT 10;"},
+	                  {"query"});
 
 	// Bulk job resume: re-stream the results of an existing Bulk API 2.0
 	// query job by id (recovery when a load dies mid-stream of a job that
