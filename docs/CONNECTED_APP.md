@@ -11,8 +11,10 @@ manual-only. Never paste any secret into an issue, chat, log, or commit.
 
 The username-password OAuth flow is **not usable** here:
 
-- the extension only implements the **refresh-token** flow — `ATTACH` needs
-  `client_id` + `client_secret` + `refresh_token` (no username/password path);
+- the extension implements the **refresh-token** flow (`client_id` +
+  `refresh_token`, plus `client_secret` when the app requires one) and the
+  **JWT bearer** flow (`auth_source 'jwt'`) — there is no username/password
+  path;
 - [SECURITY.md](../SECURITY.md) forbids the username-password flow (refresh
   token / JWT only);
 - Salesforce **disables** the username-password OAuth flow by default on modern
@@ -21,6 +23,26 @@ The username-password OAuth flow is **not usable** here:
 You will collect: `client_id`, `client_secret`, `refresh_token`, and the login
 host. `domain=login` (production/dev) or `domain=test` (sandbox) maps to
 `SF_LIVE_LOGIN_URL` = `https://login.salesforce.com` / `https://test.salesforce.com`.
+
+## Shortcut: public connected app via the Salesforce CLI (no secret)
+
+`client_secret` is optional since v0.22.1. If you only need a refresh token and
+do not want to create your own Connected App, the Salesforce CLI's public app
+works without a secret:
+
+```sh
+sf org login web --alias my-org          # add --instance-url https://test.salesforce.com for a sandbox
+sf org auth show-sfdx-auth-url --target-org my-org
+```
+
+Export the printed `force://...` URL as `SF_SFDX_AUTH_URL` (it embeds a
+refresh token — treat it as a secret) and attach with:
+
+```sql
+ATTACH 'salesforce://my-org' AS sf (TYPE salesforce, auth_source 'sfdx_url');
+```
+
+The rest of this guide covers creating your own Connected App.
 
 ## 1. Create the Connected App
 

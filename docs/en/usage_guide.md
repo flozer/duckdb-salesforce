@@ -44,14 +44,40 @@ attaching is cheap and fast.
 
 ### Authentication and security
 
-Authentication is **OAuth 2.0 refresh-token only**. You supply a
-`client_id`, `client_secret`, and `refresh_token`. Credentials live in
-memory only and are never logged. TLS certificate verification is always
-on.
+Authentication is **OAuth 2.0**: either the refresh-token flow (credentials
+inline, from environment variables, or from a Salesforce CLI SFDX auth URL)
+or the JWT bearer flow for headless jobs (see section 3). For the
+refresh-token flow you supply a `client_id` and a `refresh_token`;
+`client_secret` is optional, because public connected apps (such as the
+Salesforce CLI's) have none. Credentials live in memory only and are never
+logged. TLS certificate verification is always on.
 
 ## 2. Installation and loading
 
-A local build is **unsigned**, so DuckDB will not load it unless you opt in:
+The extension is published in the DuckDB Community Extensions registry —
+**live at `v0.23.1`** via
+[duckdb/community-extensions#3836](https://github.com/duckdb/community-extensions/pull/3836)
+(merged 2026-12-01). Install and load the signed build:
+
+```sql
+INSTALL salesforce FROM community;
+LOAD salesforce;
+```
+
+The registry publishes **per DuckDB release slot**. On 2026-12-01 the
+DuckDB v2.0.1 slot was verified serving `v0.23.1`; older slots (v2.0.0,
+v1.5.6) are refreshed on the registry's own cycle. After a slot is refreshed,
+run `FORCE INSTALL salesforce FROM community;` to replace an older cached
+copy. Check what you loaded with:
+
+```sql
+SELECT extension_version FROM duckdb_extensions()
+WHERE extension_name = 'salesforce';
+```
+
+Alternatives: the own-repo GitHub Release assets (built against DuckDB
+v1.5.6) or a local build. Both are **unsigned**, so DuckDB will not load them
+unless you opt in:
 
 ```sql
 SET allow_unsigned_extensions=true;
@@ -63,8 +89,7 @@ For platform-specific build and install steps, see
 [docs/en/guide_linux.md](./guide_linux.md) (Linux).
 
 CI-validated platforms today are `linux_amd64` + `windows_amd64` (baseline) and
-`osx_arm64` (extra). The extension is not yet published to community-extensions,
-so there is no `INSTALL ... FROM community` yet.
+`osx_arm64` (extra), each on DuckDB v1.5.6, v2.0.0, and v2.0.1.
 
 ### macOS: TLS certificate bundle
 
@@ -127,6 +152,28 @@ For policy standardization the connector also accepts `read_only` as an
 `ATTACH` option (e.g. when your tooling appends `READ_ONLY TRUE` to every
 source). It is accepted and ignored: the catalog is read-only by design -
 every mutating operation throws - so the flag changes nothing.
+
+### Per-catalog scan overrides
+
+Three scan settings can also be fixed **per catalog** as `ATTACH` options, so
+they apply to that catalog only and never leak into other catalogs on the
+same connection (useful when one connection serves several orchestrated
+jobs):
+
+| `ATTACH` option | Allowed values | Session-setting equivalent |
+|---|---|---|
+| `query_mode` | `'query'` or `'queryAll'` | `sf_query_mode` |
+| `transport` | `'rest'`, `'bulk'`, or `'auto'` | `sf_force_transport` |
+| `bulk_chunks` | `1`-`8` | `sf_bulk_chunks` |
+
+```sql
+ATTACH 'salesforce://production' AS sf_archive (
+    TYPE salesforce, auth_source 'env', query_mode 'queryAll'
+);
+```
+
+Invalid values fail the `ATTACH` with a clear error. For a single query
+instead of a whole catalog, use `salesforce_scan()` (section 11.2).
 
 ### Auth sources
 
@@ -444,6 +491,24 @@ when there is no residual filter and the scan is not forced to bulk:
 SELECT COUNT(*) FROM sf.Contact;
 ```
 
+Beyond `COUNT(*)`, a **no-group** `COUNT(field)`, `COUNT(DISTINCT field)`,
+`MIN(field)`, or `MAX(field)` that runs directly on an attached sObject is
+also answered by one server-side aggregate SOQL query when **every** `WHERE`
+predicate was pushed (zero residual filters). `MIN`/`MAX` apply only to
+sortable numeric, temporal, or boolean fields; strings stay local. `GROUP BY`,
+aggregates over expressions, relationship or blob fields, and residual filters
+keep the normal row scan plus local aggregation. Transparent `SUM`/`AVG` are
+deliberately **not** pushed (Salesforce sums in floating point, so results
+could change); use `salesforce_aggregate()` (section 13) when you want them
+computed server-side.
+
+```sql
+SELECT COUNT(Name), MAX(CreatedDate) FROM sf.Account WHERE Industry = 'Tech';
+SELECT soql FROM salesforce_last_soql();   -- one aggregate SOQL query
+
+SET sf_aggregate_pushdown = false;  -- kill-switch (default true): row scan again
+```
+
 ### Bulk and blob/base64 fields
 
 Salesforce Bulk API 2.0 query results are delivered as CSV, and that CSV
@@ -595,7 +660,7 @@ FROM salesforce_query_cost();
 -- want: where_pushed contains the CreatedDate range, residual_filters = 0,
 -- guidance = "Salesforce is filtering server-side". If guidance instead says
 -- "DuckDB is filtering after a full remote scan", the range did NOT push —
--- fix the predicate before extracting (see §14 for what stays residual).
+-- fix the predicate before extracting (see section 15 for what stays residual).
 ```
 
 `COUNT(*)` over the same window pushes to a single `SELECT COUNT()` and
@@ -608,7 +673,7 @@ WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
   AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
 ```
 
-> `salesforce_aggregate()` (§13) can also validate server-side selectivity,
+> `salesforce_aggregate()` (section 13) can also validate server-side selectivity,
 > but it proves only that *Salesforce* can filter the range — a normal
 > extraction still has to prove the **scan** pushes the same predicate
 > through `salesforce_query_cost()`. They are different code paths.
@@ -800,7 +865,10 @@ watermark load, then mark/remove the ids the sweep returns.
 
 `salesforce_scan(catalog, object)` scans an sObject using an attached
 catalog's credentials — useful for per-query configuration without touching
-session settings (e.g. from orchestrators that share connections):
+session settings (e.g. from orchestrators that share connections). It takes
+exactly two positional arguments; everything else is a named parameter:
+`filter :=` (raw SOQL predicate), `query_mode :=` (`'query'`/`'queryAll'`),
+`transport :=` (`'rest'`/`'bulk'`/`'auto'`), and `chunks :=` (`1`-`8`):
 
 ```sql
 -- raw SOQL predicate appended server-side (validated: no ';', no nested
@@ -1055,8 +1123,10 @@ SELECT developer_name, label, is_default FROM salesforce_record_types('sf', 'Acc
 
 ## 13. Server-side aggregates (opt-in)
 
-Transparent `MIN`/`MAX`/`SUM`/`AVG` pushdown is not available yet (aggregate
-pushdown is COUNT-only on a normal scan). When you want an aggregate computed
+Transparent pushdown covers only no-group `COUNT`, `COUNT(DISTINCT)`, `MIN`,
+and `MAX` (section 6, kill-switch `sf_aggregate_pushdown`); `SUM`/`AVG`,
+`GROUP BY`, and filtered shapes that leave residuals are never rewritten
+transparently. When you want any of those aggregates computed
 **on Salesforce** — so the rows are never dragged down into DuckDB — call the
 `salesforce_aggregate()` table function explicitly. It reuses an org you have
 already attached, so there is no re-auth and no credentials in the call.
@@ -1163,6 +1233,12 @@ Key caveats:
   identifiers and supported operators; otherwise `translatable = false`,
   `soql = NULL`, and `caveats` explain why. Always validate it against the
   sample before scaling.
+- Report builtin column tokens are not field API names. Only pairs proven
+  against a real org resolve: Contact `ADDRESS2_CITY/STATE/COUNTRY/COUNTRY_CODE`
+  → `MailingCity/State/Country/CountryCode`, Contact `PHONE1/PHONE2/PHONE3` →
+  `Phone/Fax/MobilePhone`, and User `CELL` → `MobilePhone` (since v0.23.0).
+  Each candidate is still validated against the object's describe; any other
+  token stays unresolved and makes the report non-translatable.
 - Summary/matrix reports are unsupported in this cut (tabular only).
 
 ## 15. Limitations
@@ -1177,9 +1253,13 @@ Know these boundaries before you build on the extension:
 - **Relationships are parent-only, depth 1–2** (`sf_relationship_depth`, capped
   at 2); polymorphic lookups are skipped and subfield predicates are residual.
 - **Tooling schema source produces coarser types** and reduces pushdown.
-- **Aggregate pushdown is COUNT-only.**
+- **Transparent aggregate pushdown is limited** to no-group `COUNT`,
+  `COUNT(DISTINCT)`, `MIN`, and `MAX` with zero residual filters; `SUM`/`AVG`
+  and `GROUP BY` need the explicit `salesforce_aggregate()`.
 - **PK chunks have no global order**, and may be uneven or empty.
 - **CI-validated platforms** are `linux_amd64` + `windows_amd64` (baseline) and
   `osx_arm64` (extra); `osx_amd64`, other ARM, and wasm are not validated yet.
   Live Salesforce TLS on macOS is maintainer-verified, not CI-verified.
-- **Not yet on community-extensions**, and the project is **pre-1.0**.
+- **Community registry slots update independently**: the registry publishes
+  per DuckDB release, so an older DuckDB slot can serve an older extension
+  version until the registry refreshes it. The project is **pre-1.0**.

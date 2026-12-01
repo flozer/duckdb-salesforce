@@ -1,6 +1,6 @@
 # duckdb-salesforce Roadmap
 
-Status: post-`v0.20.2` roadmap. The own-repo line supports DuckDB v1.5.6, v2.0.0, and v2.0.1 from one source tree (v2.0.1 added 2026-11-23; v1.5.4/v1.5.5 dropped 2026-11-12). The DuckDB community catalog serves `v0.20.2`; later updates remain subject to the explicit maintainer submission gate. This file records strategic direction after feature maturity, dual-line compatibility, cross-platform CI, public documentation, and community publication.
+Status: post-`v0.23.1` roadmap. The own-repo line supports DuckDB v1.5.6, v2.0.0, and v2.0.1 from one source tree (v2.0.1 added 2026-11-23; v1.5.4/v1.5.5 dropped 2026-11-12). The DuckDB community catalog serves `v0.23.1` (merged via `duckdb/community-extensions#3836` on 2026-12-01; the registry publishes per DuckDB release slot, and older slots update on the registry's own cycle); later updates remain subject to the explicit maintainer submission gate. This file records strategic direction after feature maturity, dual-line compatibility, cross-platform CI, public documentation, and community publication.
 
 The core mission is to provide the best bridge between Salesforce and DuckDB for
 analytics. The extension should expose Salesforce data safely, efficiently, and
@@ -19,12 +19,12 @@ transformations, Parquet export, and analytical workflows.
   joins, aggregation fallback, Parquet, and local persistence.
 - Keep live Salesforce tests maintainer-controlled. CI remains offline,
   mock-only, and secret-free.
-- Keep `duckdb/community-extensions` blocked until the explicit C.5 human gate
-  is granted.
+- Submit to `duckdb/community-extensions` only with an explicit maintainer
+  approval (C.5 human gate) for each update.
 
 ## Post-Community Release Discipline
 
-`v0.20.2` is the approved community baseline. Treat it as a product release, not as a development checkpoint. Future community updates require a new tag, aligned descriptor, smoke evidence, and explicit maintainer GO.
+`v0.23.1` is the approved community baseline. Treat it as a product release, not as a development checkpoint. Future community updates require a new tag, aligned descriptor, smoke evidence, and explicit maintainer GO.
 
 - Keep `main` stable and releasable.
 - Do roadmap/planning work in a dedicated planning branch.
@@ -65,14 +65,25 @@ The connector already provides:
 - Parent relationship traversal, opt-in.
 - Projection and predicate pushdown, including `IN`, `LIKE`, and `OR` with
   residual-safe behavior.
-- `COUNT(*)` pushdown for safe zero-column scans.
+- `COUNT(*)` pushdown for safe zero-column scans, plus transparent no-group
+  `COUNT(field)`, `COUNT(DISTINCT)`, `MIN`, and `MAX` pushdown (kill switch
+  `sf_aggregate_pushdown`).
 - Cross-platform CI on `linux_amd64`, `windows_amd64`, and `osx_arm64` for
   every supported DuckDB version: `v1.5.6`, `v2.0.0`, and `v2.0.1`.
 - `queryAll` opt-in read mode (archived + soft-deleted records).
 - Explicit server-side `salesforce_aggregate()` with optional filter and
   `GROUP BY`.
 - Auth UX: SFDX auth URL and JWT bearer alongside OAuth refresh-token and
-  environment credentials.
+  environment credentials; `client_secret` optional for public connected apps
+  (e.g. the Salesforce CLI app), since `v0.22.1`.
+- Delete sync via `salesforce_deleted_ids()` (`getDeleted()` for any window,
+  opt-in paginated queryAll sweep), Bulk job resume via
+  `salesforce_bulk_resume()`, and user-callable `salesforce_scan()` with
+  per-call `filter`/`query_mode`/`transport`/`chunks` overrides.
+- Report Bridge: base object via `reportTypeMetadata` and a fixture-backed
+  builtin token map (Contact address/phone, User `CELL`), `v0.23.0`.
+- macOS live TLS validated with no setup (`v0.23.1`); `SSL_CERT_FILE` only for
+  Keychain-only roots.
 - Metadata Engine v2 backing `salesforce_metadata_objects()` /
   `salesforce_metadata_fields()`, `salesforce_picklist_values()`,
   `salesforce_record_types()`, and manual cache refresh.
@@ -83,22 +94,24 @@ The connector already provides:
   `duckdb_functions()` (description, runnable example, real parameter
   names, categories).
 - Public bilingual documentation, contribution docs, MIT license, third-party
-  notices, and community descriptor draft.
+  notices, and a published community descriptor.
 
 ## Current priorities
 
-Ordered working queue (2026-10-26; operational detail lives in the
+Ordered working queue (2026-12-01; operational detail lives in the
 maintainer's working notes, not here):
 
 1. **Smaller and evidence-gated items.** Report Bridge follow-ups gated on
-   real org fixtures (new report-type→object pairs, `reportTypeMetadata` resolution, real
-   ADDRESS/PHONE token entries); relationship-graph extensions (deep child
+   real org fixtures (new report-type→object pairs and further builtin tokens
+   such as `OWNER_FULL_NAME`, `ACCOUNT_RECORDTYPE`, `ACCOUNT.*`, `CUST_*`;
+   `reportTypeMetadata` resolution and the Contact ADDRESS/PHONE and User
+   `CELL` tokens shipped in `v0.23.0`); relationship-graph extensions (deep child
    graphs, cardinality/junction typing, feeding the Report Bridge once
    proven safe); factual corrections to the main body of
    `docs/ARCHITECTURE.md`.
 2. **Compatibility tracking and maintenance.** Dual-line DuckDB support is
-   delivered since `v0.20.2`: one source tree covers v1.5.6, v2.0.0, and
-   v2.0.1, with vector/cardinality behavior validated on all supported refs.
+   delivered: v2.0.0 joined in `v0.20.0` and v2.0.1 in `v0.22.0`, so one
+   source tree covers v1.5.6, v2.0.0, and v2.0.1, with vector/cardinality behavior validated on all supported refs.
    Future DuckDB versions remain subject to build-matrix validation before
    support is claimed.
 3. **Transparent `SUM`/`AVG` pushdown: closed by live evidence (2026-09-30).**
@@ -108,6 +121,10 @@ maintainer's working notes, not here):
    `salesforce_aggregate()` remains the explicit opt-in; `MIN`/`MAX` (v0.17.0)
    are exact and stay pushed. Evidence:
    `docs/smoke/aggregate-precision-v0.17.1.md`.
+4. **Salesforce CLI credential source: proposed, in review.** Reading
+   credentials directly from an existing Salesforce CLI login is under
+   discussion in issue #99. It is not shipped; today the supported CLI path is
+   `sf org auth show-sfdx-auth-url` with `auth_source 'sfdx_url'`.
 
 ## Delivered release candidates (historical)
 
@@ -127,7 +144,9 @@ planning context. Contents:
 
 Release prep (docs/smoke) may proceed; **tagging is GO-gated**. Evidence-gated
 follow-ups (new report-type pairs; real ADDRESS/PHONE token entries; cut 2
-`reportTypeMetadata`) stay blocked until org data lands.
+`reportTypeMetadata`) stay blocked until org data lands. (Later update: cut 2
+`reportTypeMetadata` resolution and the first real ADDRESS/PHONE token entries
+have since shipped, the latter in `v0.23.0`.)
 
 ## v0.9: Salesforce API Coverage
 

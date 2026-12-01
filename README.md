@@ -38,7 +38,7 @@ exports, lakehouse-style snapshots, and cross-source joins.
 `duckdb-salesforce` is the first Salesforce extension published in the DuckDB
 Community Extensions registry, added via
 [duckdb/community-extensions#2037](https://github.com/duckdb/community-extensions/pull/2037)
-and now serving **`v0.20.2`** (update lineage #2850 → #2875 → #2948 → #3015 → #3064 → #3418).
+and now serving **`v0.23.1`** (update lineage #2078 → #2850 → #2875 → #2948 → #3015 → #3064 → #3418 → #3743 → #3816 → #3836).
 
 The extension is a bridge, not an ETL platform: Salesforce access, transport,
 authentication, metadata, and safe pushdown live here; joins, aggregations,
@@ -60,7 +60,7 @@ materialization, files, and downstream analytics stay in DuckDB.
   auth URL, or JWT key files; tokens, keys, JWTs, and org data are never logged.
 - **Published in DuckDB Community Extensions** - added through
   [`duckdb/community-extensions#2037`](https://github.com/duckdb/community-extensions/pull/2037),
-  now serving **`v0.20.2`** (lineage #2850 → #2875 → #2948 → #3015 → #3064 → #3418); every
+  now serving **`v0.23.1`** (lineage #2850 → ... → #3743 → #3816 → #3836); every
   pinned ref is public-clone validated and CI green.
 
 ## Features
@@ -118,6 +118,11 @@ $env:SF_LOGIN_URL='https://login.salesforce.com'
 ```sql
 ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'env');
 ```
+
+`client_secret` / `SF_CLIENT_SECRET` can be omitted for public connected apps
+(since v0.22.1). With the Salesforce CLI, `sf org login web` followed by
+`sf org auth show-sfdx-auth-url` gives an auth URL you can export as
+`SF_SFDX_AUTH_URL` and attach with `auth_source 'sfdx_url'`.
 
 Then query Salesforce like regular DuckDB tables:
 
@@ -244,8 +249,13 @@ read-only sObject tables when visible to the authenticated user.
 |---|---|
 | `options` | Local development with inline `ATTACH` options. |
 | `env` | Terminals, Python jobs, notebooks, CI secrets. |
-| `sfdx_url` | Reuse a Salesforce CLI auth URL (`SF_SFDX_AUTH_URL`). |
+| `sfdx_url` | Reuse a Salesforce CLI auth URL (`SF_SFDX_AUTH_URL`), e.g. from `sf org login web` + `sf org auth show-sfdx-auth-url`. |
 | `jwt` | Server-to-server jobs using a pre-authorized Connected App and RSA key. |
+
+`client_secret` is optional (since v0.22.1) for public connected apps that
+issue refresh tokens without a secret, such as the Salesforce CLI app: log in
+with `sf org login web`, export the URL from `sf org auth show-sfdx-auth-url`
+as `SF_SFDX_AUTH_URL`, and attach with `auth_source 'sfdx_url'`.
 
 See [docs/en/function_manual.md](docs/en/function_manual.md) for exact options,
 environment variables, and JWT requirements.
@@ -254,8 +264,10 @@ environment variables, and JWT requirements.
 
 Own-repo release: **v0.23.1** (dual-line: DuckDB **v1.5.6, v2.0.0, and
 v2.0.1**; v1.5.2-v1.5.5 dropped). Release assets are built against v1.5.6 —
-production 1.5.x environments are unaffected; v2.0.x users build from source
-until the community registry migrates its baseline.
+production 1.5.x environments are unaffected. The community registry
+publishes per DuckDB release slot: the v2.0.1 slot serves v0.23.1 (verified
+2026-12-01), so v2.0.x users can `INSTALL salesforce FROM community`; older
+slots update on the registry's own cycle.
 Community baseline: **v0.23.1**, merged via
 [`duckdb/community-extensions#3836`](https://github.com/duckdb/community-extensions/pull/3836)
 on 2026-12-01 with green community CI and a successful install/load smoke
@@ -296,7 +308,7 @@ resolves a report's base object from the official `reportTypeMetadata`.
 | Report Bridge base object via `reportTypeMetadata` (cut 2) | Done (P2.2) |
 | Delete sync (`salesforce_deleted_ids`: getDeleted any window + paginated queryAll sweep) | Done |
 | Bulk job resume (`salesforce_bulk_resume(catalog, job_id)`) | Done |
-| User-callable `salesforce_scan(catalog, object [, filter])` with per-call overrides | Done |
+| User-callable `salesforce_scan(catalog, object, filter := , query_mode := , transport := , chunks := )` with per-call overrides | Done |
 | DuckDB 2.0 projected `STRUCT IS NULL` | Done (v0.20.1; direct REST and Bulk regression coverage) |
 | Salesforce writes / Metadata API deploy | Out of scope |
 
@@ -327,7 +339,8 @@ Going-forward CI matrix (official, from `MainDistributionPipeline.yml`):
 
 ### Dropped versions (v1.5.2-v1.5.5)
 
-No longer supported, tested, or built by this project as of 2026-09-14. They
+**v1.5.2 and v1.5.3** are no longer supported, tested, or built by this project
+as of 2026-09-14. They
 previously failed on Windows in official CI (DuckDB's vendored `fmt` header
 against the GitHub Windows toolchain) — root cause was never isolated, and
 rather than continue investigating a version this project doesn't need to
@@ -341,7 +354,7 @@ from 2026-08-28) — not reproduced or re-explained here.
 **v1.5.4 and v1.5.5** were dropped **2026-11-12** (maintainer decision, scope
 reduction — both passed cleanly through v0.20.2). With DuckDB v2.0.0 now a
 shipped LTS line and the production environment on v1.5.6, the project tracks
-only **v1.5.6 + v2.0.0** going forward; v1.5.4/v1.5.5 evidence remains in git
+only **v1.5.6 + v2.0.0** going forward (**v2.0.1** added 2026-11-23); v1.5.4/v1.5.5 evidence remains in git
 history and in the `docs/RELEASE_NOTES_*.md` through v0.20.2.
 
 DuckDB extensions are version-locked to the DuckDB release used at build time.

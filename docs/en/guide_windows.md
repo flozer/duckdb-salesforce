@@ -7,7 +7,18 @@ client library to install** — the extension talks to Salesforce over HTTPS, so
 the only runtime requirements are network reachability and a set of OAuth
 credentials.
 
-This guide is the local-dev build path on Windows. CI builds `windows_amd64`
+**Most users do not need to build anything.** Install the signed artifact from
+the DuckDB Community Extensions registry:
+
+```sql
+INSTALL salesforce FROM community;
+LOAD salesforce;
+```
+
+The registry publishes per DuckDB release slot (the v2.0.1 slot serves
+v0.23.1; older slots update on the registry's own cycle). The rest of this
+guide is the local-dev build path on Windows, for contributors or for testing
+unreleased changes. CI builds `windows_amd64`
 (alongside `linux_amd64`) and runs the offline mock test suite — it never
 contacts Salesforce and uses no secrets.
 
@@ -115,7 +126,10 @@ SELECT Id, Name FROM sf.Account LIMIT 10;
 
 The extension exchanges the refresh token for a short-lived access token over
 TLS (validated against the system ROOT store) and keeps it in memory for the
-session.
+session. `client_secret` can be omitted for public connected apps (since
+v0.22.1); env vars (`auth_source 'env'`), an SFDX auth URL
+(`auth_source 'sfdx_url'`), and JWT bearer (`auth_source 'jwt'`) are also
+supported — see [CONNECTED_APP.md](../CONNECTED_APP.md).
 
 ## Troubleshooting
 

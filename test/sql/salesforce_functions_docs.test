@@ -40,3 +40,12 @@ FROM duckdb_functions()
 WHERE function_name = 'salesforce_metadata_fields'
 ----
 [catalog, object]	[VARCHAR, VARCHAR]
+
+# salesforce_scan takes two positional arguments; its SOQL filter is the named
+# parameter `filter` (an earlier description named a non-existent `where`).
+query II
+SELECT list_contains(parameters, 'where'), contains(examples[1], 'filter := ')
+FROM duckdb_functions()
+WHERE function_name = 'salesforce_scan'
+----
+false	true

@@ -2,14 +2,13 @@
 
 ## Status & scope
 
-`duckdb-salesforce` is at **v0.14.2 (own-repo) — read-only, feature-complete
-for local use.** It has been published to `duckdb/community-extensions`
-twice (added via [#2037](https://github.com/duckdb/community-extensions/pull/2037),
-updated via [#2078](https://github.com/duckdb/community-extensions/pull/2078));
-the community catalog currently serves **v0.14.1** — one release behind this
-repo's own-repo tag, a deliberate process gap, not an oversight (see
-`docs/community/description.yml` and the "Community publication gate" section
-below). Live validation is **manual-only** and must be run only against an org
+`duckdb-salesforce` is at **v0.23.1 (own-repo) — read-only, feature-complete
+for local use.** It is published in `duckdb/community-extensions` (added via
+[#2037](https://github.com/duckdb/community-extensions/pull/2037)); the
+community catalog currently serves **v0.23.1**, updated via
+[#3836](https://github.com/duckdb/community-extensions/pull/3836) (full update
+lineage in `README.md`; see `docs/community/description.yml` and the
+"Community publication gate" section below). Live validation is **manual-only** and must be run only against an org
 the maintainer is **authorized to use**; automated CI must never contact
 Salesforce or require secrets. Treat it as pre-1.0 until a versioned release
 explicitly states production readiness.
@@ -21,8 +20,10 @@ merge blocker**: no functional authentication or transport code (issues #3,
 
 ## Secret handling (hard rules)
 
-The two sensitive credentials are `client_secret` and `refresh_token`
-(and, once issue #3 lands, the derived `access_token`).
+The sensitive items are `client_secret` (optional for public connected apps),
+`refresh_token`, the JWT private key (`auth_source 'jwt'`), the `SF_*`
+environment variables that carry them, the SFDX auth URL (`SF_SFDX_AUTH_URL`,
+which embeds a refresh token), and the derived `access_token`.
 
 1. **Never logged or echoed.** Secrets must not appear in log output, error
    messages, exception text, query plans, `EXPLAIN`, telemetry, or test
@@ -64,9 +65,10 @@ The two sensitive credentials are `client_secret` and `refresh_token`
 Per `docs/ARCHITECTURE.md` Appendix C.5, **no** push, PR, tag, or release to
 `duckdb/community-extensions` happens without explicit human go/no-go, after
 multi-test evidence. This gate has applied to every community publication to
-date ([#2037](https://github.com/duckdb/community-extensions/pull/2037),
-[#2078](https://github.com/duckdb/community-extensions/pull/2078)) and
-continues to apply to any future community update — the community catalog
+date (from [#2037](https://github.com/duckdb/community-extensions/pull/2037)
+through the current
+[#3836](https://github.com/duckdb/community-extensions/pull/3836); full lineage
+in `README.md`) and continues to apply to any future community update — the community catalog
 version is bumped only as its own explicit, separate step, never
 automatically alongside an own-repo release. The default flow stays in
 `flozer/duckdb-salesforce`.
