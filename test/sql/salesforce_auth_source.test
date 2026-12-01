@@ -154,7 +154,7 @@ not a valid SFDX auth URL
 statement error
 ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'nope');
 ----
-must be 'options', 'env', 'sfdx_url', or 'jwt'
+must be 'options', 'env', 'sfdx_url', 'jwt', or 'sf_cli'
 
 # === OAuth error mapping (secret-free, actionable) ==========================
 statement ok

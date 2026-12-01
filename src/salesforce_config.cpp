@@ -1,11 +1,14 @@
 // Salesforce ATTACH configuration parsing + validation (issue #2).
 //
-// Pure, offline: turns the ATTACH path + option map into a validated
-// SalesforceConfig, or throws a clear BinderException. No network, no token
-// persistence, and no secret value ever appears in an error message.
+// Turns the ATTACH path + option map into a validated SalesforceConfig, or
+// throws a clear exception. Offline except for auth_source 'sf_cli', which runs
+// the Salesforce CLI to read the org's auth URL. No token persistence, and no
+// secret value ever appears in an error message.
 
 #include "salesforce_config.hpp"
 #include "salesforce_duckdb_compat.hpp"
+#include "salesforce_json.hpp"
+#include "salesforce_process.hpp"
 
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/string_util.hpp"
@@ -137,12 +140,14 @@ static string NormaliseApiVersion(const string &raw) {
 }
 
 // Parse a SFDX auth URL "force://<clientId>:<clientSecret>:<refreshToken>@<host>"
-// into the config. NEVER echoes the URL or any component on error.
-static void ParseSfdxAuthUrl(const string &url, SalesforceConfig &cfg) {
+// into the config. `source` names where the URL came from, for the error
+// message. NEVER echoes the URL or any component on error.
+static void ParseSfdxAuthUrl(const string &url, SalesforceConfig &cfg, const char *source) {
 	static const string kForce = "force://";
-	auto fail = []() {
-		throw BinderException("salesforce ATTACH: SF_SFDX_AUTH_URL is not a valid SFDX auth URL "
-		                      "(expected force://<clientId>:<clientSecret>:<refreshToken>@<instance>).");
+	auto fail = [source]() {
+		throw BinderException("salesforce ATTACH: %s is not a valid SFDX auth URL "
+		                      "(expected force://<clientId>:<clientSecret>:<refreshToken>@<instance>).",
+		                      source);
 	};
 	if (!StringUtil::StartsWith(url, kForce)) {
 		fail();
@@ -174,6 +179,81 @@ static void ParseSfdxAuthUrl(const string &url, SalesforceConfig &cfg) {
 	}
 	cfg.login_url = "https://" + host;
 	ValidateLoginUrl(cfg.login_url);
+}
+
+// --- auth_source 'sf_cli' ---------------------------------------------------
+
+static constexpr int kSfCliTimeoutSeconds = 30;
+static constexpr size_t kSfCliMaxOutput = 1 << 20; // the JSON is ~1.5 KB
+
+// The org becomes a process argument (and, on Windows, passes through cmd.exe
+// for sf.cmd), so only a strict allowlist is accepted.
+static void ValidateSfCliOrg(const string &org) {
+	bool ok = !org.empty() && org[0] != '-'; // A leading '-' would be read as a flag.
+	for (char c : org) {
+		ok = ok && (StringUtil::CharacterIsAlphaNumeric(c) || c == '.' || c == '_' || c == '@' || c == '-');
+	}
+	if (!ok) {
+		throw BinderException("salesforce ATTACH (sf_cli): org '%s' may contain only letters, digits, '.', '_', "
+		                      "'@' and '-', and must not start with '-'.",
+		                      org);
+	}
+}
+
+// The CLI's error messages contain newlines and tabs; make them one line.
+static string OneLine(const string &s) {
+	string out;
+	for (char c : s) {
+		if (c != ' ' && c != '\n' && c != '\r' && c != '\t') {
+			out += c;
+		} else if (!out.empty() && out.back() != ' ') {
+			out += ' ';
+		}
+	}
+	StringUtil::RTrim(out);
+	return out;
+}
+
+// Run `sf org auth show-sfdx-auth-url` for `org`. TEST-ONLY: when
+// `sf_mock_sf_cli_output` is set, its value is returned as the CLI's output
+// (exit code = its JSON "status") instead of running the CLI.
+static ProcessResult RunSfCli(ClientContext &context, const string &org) {
+	Value mock;
+	if (context.TryGetCurrentSetting("sf_mock_sf_cli_output", mock) && !mock.IsNull() && !mock.ToString().empty()) {
+		ProcessResult canned;
+		canned.stdout_data = mock.ToString();
+		canned.exit_code = static_cast<int>(sfjson::GetInt(canned.stdout_data, "status", 0));
+		return canned;
+	}
+	return RunProcess({"sf", "org", "auth", "show-sfdx-auth-url", "--target-org", org, "--json"}, kSfCliTimeoutSeconds,
+	                  kSfCliMaxOutput);
+}
+
+// Ask the Salesforce CLI for the org's SFDX auth URL. The CLI's output holds
+// the URL, so it is never included in an error: only the exit code and the
+// CLI's JSON error name/message are.
+static string SfCliAuthUrl(ClientContext &context, const string &org) {
+	Value access;
+	if (context.TryGetCurrentSetting("enable_external_access", access) && !access.IsNull() &&
+	    !access.GetValue<bool>()) {
+		throw PermissionException("salesforce ATTACH (sf_cli): running the Salesforce CLI is disabled because "
+		                          "enable_external_access is false.");
+	}
+	ValidateSfCliOrg(org);
+
+	ProcessResult cli = RunSfCli(context, org);
+	if (cli.exit_code != 0) {
+		string name = sfjson::GetString(cli.stdout_data, "name");
+		string message = OneLine(sfjson::GetString(cli.stdout_data, "message"));
+		string detail = name.empty() ? "" : ": " + name + (message.empty() ? "" : " - " + message);
+		throw BinderException("salesforce ATTACH (sf_cli): 'sf org auth show-sfdx-auth-url' failed (exit %d)%s",
+		                      cli.exit_code, detail);
+	}
+	string url = sfjson::GetString(sfjson::ExtractObject(cli.stdout_data, "result"), "sfdxAuthUrl");
+	if (url.empty()) {
+		throw BinderException("salesforce ATTACH (sf_cli): the Salesforce CLI returned no auth URL for org '%s'.", org);
+	}
+	return url;
 }
 
 // Read a PEM private-key file into memory. The PATH is not a secret (safe to
@@ -277,7 +357,11 @@ SalesforceConfig SalesforceConfig::ParseAndValidate(const string &path, AttachIn
 		}
 	} else if (auth_source == "sfdx_url") {
 		// SFDX auth URL from SF_SFDX_AUTH_URL.
-		ParseSfdxAuthUrl(RequireEnv(context, "SF_SFDX_AUTH_URL"), cfg);
+		ParseSfdxAuthUrl(RequireEnv(context, "SF_SFDX_AUTH_URL"), cfg, "SF_SFDX_AUTH_URL");
+	} else if (auth_source == "sf_cli") {
+		// The org from the ATTACH path is the CLI's --target-org (alias or
+		// username). From here on it is the same refresh-token flow as sfdx_url.
+		ParseSfdxAuthUrl(SfCliAuthUrl(context, cfg.org), cfg, "the auth URL from the Salesforce CLI");
 	} else if (auth_source == "jwt") {
 		// JWT bearer flow (#v1.0 Auth UX cut 2): no client_secret / refresh
 		// token. iss=client_id, sub=username, signed with a local PEM key.
@@ -304,7 +388,7 @@ SalesforceConfig SalesforceConfig::ParseAndValidate(const string &path, AttachIn
 		}
 	} else {
 		throw BinderException("salesforce ATTACH: 'auth_source' must be 'options', 'env', "
-		                      "'sfdx_url', or 'jwt' (got: '%s').",
+		                      "'sfdx_url', 'jwt', or 'sf_cli' (got: '%s').",
 		                      auth_source);
 	}
 
