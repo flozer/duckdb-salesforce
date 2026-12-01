@@ -1,8 +1,9 @@
-# Manual Sandbox Smoke Test (v0.1)
+# Manual Sandbox Smoke Test
 
 Repeatable, **manual** validation of `duckdb-salesforce` against a real
 Salesforce org. This is **never** run in CI and is **never** automated. It
-exists to validate a build before tagging `v0.1.0`.
+exists to validate a build before **every** own-repo release tag (it was
+introduced for `v0.1.0` and has been run before each release since).
 
 > **Manual-only.** Run this only against an org the maintainer is **authorized
 > to use** (a sandbox/scratch/Developer Edition, or your own org). Automated CI
@@ -30,7 +31,9 @@ exists to validate a build before tagging `v0.1.0`.
   `refresh_token`), and a redirect URI.
 - A **refresh token** obtained via the OAuth 2.0 device or web-server flow —
   step-by-step in [docs/CONNECTED_APP.md](docs/CONNECTED_APP.md). Treat it as a
-  secret. (Username+password is not supported — refresh-token flow only.)
+  secret. (Username+password is not supported. The extension also supports the
+JWT bearer flow (`auth_source 'jwt'`) and public connected apps without a
+secret via `SF_SFDX_AUTH_URL`; this smoke uses the refresh-token flow.)
 - A local release build (see [README → Build](README.md#build)).
 
 ## 2. Environment variables
@@ -144,11 +147,13 @@ Record in a **secret-free** note (not committed with secrets):
 - [ ] Org type recorded (sandbox / scratch / Dev), API version used
 - [ ] Date + operator (who ran it)
 
-## 7. Criteria to release the `v0.1.0` tag
+## 7. Criteria to release a tag
 
-All must hold before a human tags `v0.1.0` (in `flozer/duckdb-salesforce` only):
+All must hold before a human tags a release (in `flozer/duckdb-salesforce`
+only). Originally written for `v0.1.0`; applies to every release since:
 
-1. Offline suite green (166 assertions; see README → Testing).
+1. Offline suite green on every supported DuckDB ref (166 assertions at
+   `v0.1.0`; the count grows with each release — see README → Testing).
 2. This smoke test passed against a real sandbox/scratch org with evidence
    captured (§6), secret-free.
 3. Build verified on the intended release platform(s).
@@ -156,4 +161,5 @@ All must hold before a human tags `v0.1.0` (in `flozer/duckdb-salesforce` only):
 5. Explicit human approval to tag.
 
 Tagging is a human action; the assistant will only create the tag on explicit
-instruction. **No `duckdb/community-extensions` action at this stage (C.5).**
+instruction. **No `duckdb/community-extensions` action without a separate,
+explicit maintainer go (C.5).**

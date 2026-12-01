@@ -45,15 +45,41 @@ primeira vez que você referencia um objeto, então anexar é barato e rápido.
 
 ### Autenticação e segurança
 
-A autenticação é **OAuth 2.0 apenas por refresh-token**. Você fornece um
-`client_id`, um `client_secret` e um `refresh_token`. As credenciais ficam
-somente em memória e nunca são registradas em log. A verificação de
-certificado TLS está sempre ativa.
+A autenticação é **OAuth 2.0**: pelo fluxo de refresh-token (credenciais
+inline, em variáveis de ambiente ou em uma SFDX auth URL do Salesforce CLI)
+ou pelo fluxo JWT bearer para jobs headless (veja a seção 3). No fluxo de
+refresh-token você fornece um `client_id` e um `refresh_token`; o
+`client_secret` é opcional, porque connected apps públicos (como o do
+Salesforce CLI) não têm secret. As credenciais ficam somente em memória e
+nunca são registradas em log. A verificação de certificado TLS está sempre
+ativa.
 
 ## 2. Instalação e carregamento
 
-Um build local não é **assinado**, então o DuckDB não o carrega sem que
-você permita explicitamente:
+A extensão está publicada no catálogo DuckDB Community Extensions —
+**no ar na `v0.23.1`** via
+[duckdb/community-extensions#3836](https://github.com/duckdb/community-extensions/pull/3836)
+(merge em 2026-12-01). Instale e carregue o build assinado:
+
+```sql
+INSTALL salesforce FROM community;
+LOAD salesforce;
+```
+
+O catálogo publica **por slot de versão do DuckDB**. Em 2026-12-01 foi
+verificado que o slot do DuckDB v2.0.1 serve a `v0.23.1`; os slots mais
+antigos (v2.0.0, v1.5.6) são atualizados no ciclo próprio do catálogo. Depois
+que um slot for atualizado, rode `FORCE INSTALL salesforce FROM community;`
+para substituir uma cópia antiga em cache. Confira a versão carregada com:
+
+```sql
+SELECT extension_version FROM duckdb_extensions()
+WHERE extension_name = 'salesforce';
+```
+
+Alternativas: os assets do GitHub Release do próprio repositório (buildados
+contra o DuckDB v1.5.6) ou um build local. Ambos **não são assinados**, então
+o DuckDB não os carrega sem que você permita explicitamente:
 
 ```sql
 SET allow_unsigned_extensions=true;
@@ -65,8 +91,7 @@ Para os passos de build e instalação por plataforma, veja
 [docs/en/guide_linux.md](../en/guide_linux.md) (Linux).
 
 As plataformas validadas no CI hoje são `linux_amd64` + `windows_amd64`
-(baseline) e `osx_arm64` (extra). A extensão ainda não foi publicada no catálogo
-community, então ainda não existe um `INSTALL ... FROM community`.
+(baseline) e `osx_arm64` (extra), cada uma no DuckDB v1.5.6, v2.0.0 e v2.0.1.
 
 ### macOS: bundle de certificados TLS
 
@@ -130,7 +155,29 @@ opção de `ATTACH` (ex.: quando sua ferramenta anexa `READ_ONLY TRUE` a toda
 fonte). Ele é aceito e ignorado: o catálogo é somente leitura por design -
 toda operação de escrita lança erro - então a flag não muda nada.
 
-### 3.1 Fontes de autenticação
+### Overrides de scan por catálogo
+
+Três settings de scan também podem ser fixadas **por catálogo** como opções do
+`ATTACH`; assim valem só para aquele catálogo e nunca vazam para outros
+catálogos da mesma conexão (útil quando uma conexão atende vários jobs
+orquestrados):
+
+| Opção do `ATTACH` | Valores aceitos | Setting de sessão equivalente |
+|---|---|---|
+| `query_mode` | `'query'` ou `'queryAll'` | `sf_query_mode` |
+| `transport` | `'rest'`, `'bulk'` ou `'auto'` | `sf_force_transport` |
+| `bulk_chunks` | `1`-`8` | `sf_bulk_chunks` |
+
+```sql
+ATTACH 'salesforce://production' AS sf_archive (
+    TYPE salesforce, auth_source 'env', query_mode 'queryAll'
+);
+```
+
+Valores inválidos fazem o `ATTACH` falhar com um erro claro. Para uma única
+consulta, em vez de um catálogo inteiro, use `salesforce_scan()` (seção 11.2).
+
+### Fontes de autenticação
 
 Por padrão, o `ATTACH` lê as credenciais das próprias opções do comando
 (como nos exemplos acima). A opção `auth_source` permite escolher de onde
@@ -427,6 +474,25 @@ forçado para bulk:
 SELECT COUNT(*) FROM sf.Contact;
 ```
 
+Além do `COUNT(*)`, um `COUNT(campo)`, `COUNT(DISTINCT campo)`, `MIN(campo)`
+ou `MAX(campo)` **sem agrupamento**, executado direto sobre um sObject
+anexado, também é respondido por uma única consulta SOQL de agregação no
+servidor quando **todos** os predicados do `WHERE` foram empurrados (zero
+filtros residuais). `MIN`/`MAX` valem só para campos ordenáveis (sortable)
+numéricos, temporais ou booleanos; strings ficam locais. `GROUP BY`, agregados
+sobre expressões, campos de relacionamento ou blob e filtros residuais mantêm
+o scan normal de linhas com agregação local. `SUM`/`AVG` transparentes
+**não** são empurrados de propósito (o Salesforce soma em ponto flutuante, e
+o resultado poderia mudar); use `salesforce_aggregate()` (seção 13) quando
+quiser calculá-los no servidor.
+
+```sql
+SELECT COUNT(Name), MAX(CreatedDate) FROM sf.Account WHERE Industry = 'Tech';
+SELECT soql FROM salesforce_last_soql();   -- uma única consulta SOQL de agregação
+
+SET sf_aggregate_pushdown = false;  -- kill-switch (padrão true): volta ao scan de linhas
+```
+
 ### Bulk e campos blob/base64
 
 A Bulk API 2.0 query do Salesforce, no formato CSV, **não** retorna campos
@@ -595,7 +661,7 @@ FROM salesforce_query_cost();
 -- esperado: where_pushed contém a faixa de CreatedDate, residual_filters = 0,
 -- guidance = "Salesforce is filtering server-side". Se em vez disso disser
 -- "DuckDB is filtering after a full remote scan", a faixa NÃO foi empurrada —
--- corrija o predicado antes de extrair (veja a seção 13 sobre o que fica residual).
+-- corrija o predicado antes de extrair (veja a seção 15 sobre o que fica residual).
 ```
 
 `COUNT(*)` sobre a mesma janela é empurrado para um único `SELECT COUNT()` e
@@ -608,7 +674,7 @@ WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
   AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
 ```
 
-> `salesforce_aggregate()` (seção 11) também valida a seletividade
+> `salesforce_aggregate()` (seção 13) também valida a seletividade
 > server-side, mas prova apenas que *o Salesforce* consegue filtrar a faixa —
 > uma extração normal ainda precisa provar que o **scan** empurra o mesmo
 > predicado via `salesforce_query_cost()`. São caminhos de código diferentes.
@@ -744,7 +810,102 @@ SET sf_schema_source='tooling';
   pushdown, então prefira-a apenas quando o describe for lento demais para
   o seu fluxo.
 
-## 11. Diagnósticos
+## 11. Lendo registros arquivados e excluídos (queryAll)
+
+Por padrão, um scan vê apenas os registros vivos. Para também incluir os
+registros **arquivados** e os **excluídos** por soft delete que o Salesforce
+ainda mantém, mude o modo de leitura da sessão com `sf_query_mode`:
+
+```sql
+SET sf_query_mode='queryAll';
+
+SELECT Id, Name, IsDeleted
+FROM sf.Account
+LIMIT 10;
+```
+
+- O padrão é `'query'` (só registros vivos); `'queryAll'` lê pela capacidade
+  `queryAll` do Salesforce, que devolve também arquivados e deletados.
+- Os deletados aparecem com `IsDeleted = true`, então você pode filtrar ou
+  separar esses registros com SQL normal.
+- O modo se aplica ao scan REST (endpoint `/queryAll`), ao scan Bulk (job com
+  `operation: "queryAll"`) e às sondagens de `COUNT()` e de `MIN(Id)` /
+  `MAX(Id)`. Por isso, o COUNT pushdown, o transporte `auto` e as faixas de
+  PK do Bulk chunking passam a refletir também os deletados e arquivados.
+- Um valor inválido gera um erro claro
+  (`sf_query_mode must be 'query' or 'queryAll'`).
+
+Caveat: isto **não** é histórico, CDC nem replicação, e não é um snapshot
+local — apenas expõe a capacidade de leitura do Salesforce naquele scan. A
+utility `salesforce_query()` é sempre `query` e ignora `sf_query_mode`.
+
+### 11.1 O padrão de delete-sync para cargas incrementais
+
+**Uma deleção atualiza o `SystemModstamp`** para o horário da exclusão, e a
+linha deletada permanece visível via `queryAll` (`IsDeleted = true`) até a
+purga da lixeira (~15 dias) — então uma carga por watermark rodando `queryAll`
+dentro dessa janela captura os deletes no próprio watermark. O que a carga
+por watermark **não** captura: a purga (lixeira esvaziada antes da próxima
+carga) — daí a varredura periódica de deletados:
+
+```sql
+-- opção 1: varredura via queryAll (predicado server-side; as linhas ficam
+-- varríveis por ~15 dias na lixeira)
+SET sf_query_mode='queryAll';
+SELECT Id FROM sf.Lead WHERE IsDeleted = true;
+-- -> marque `is_deleted = true` (ou exclua) esses ids no destino e volte
+--    sf_query_mode='query'
+
+-- opção 2: janela exata pela API de replicação (getDeleted), com timestamp
+-- de deleção (janelas de até 15 minutos por chamada)
+SELECT id, deleted_date, source
+FROM salesforce_deleted_ids('sf', 'Lead',
+    since := '2026-09-30T00:00:00', until := '2026-09-30T00:15:00');
+
+-- horizonte maior: fallback queryAll, deleted_date NULL (retenção ~15 dias)
+SELECT id FROM salesforce_deleted_ids('sf', 'Lead', since := '2026-09-20T00:00:00');
+```
+
+Agende a varredura (ex.: diária): faça o upsert das linhas alteradas pela
+carga por watermark e depois marque/remova os ids que a varredura retornar.
+
+### 11.2 Scans diretos sem a camada de catálogo
+
+`salesforce_scan(catalog, object)` faz um scan de um sObject usando as
+credenciais de um catálogo anexado — útil para configuração por consulta sem
+tocar nas settings de sessão (ex.: orquestradores que compartilham conexão).
+Ela recebe exatamente dois argumentos posicionais; o resto são parâmetros
+nomeados: `filter :=` (predicado SOQL bruto), `query_mode :=`
+(`'query'`/`'queryAll'`), `transport :=` (`'rest'`/`'bulk'`/`'auto'`) e
+`chunks :=` (`1`-`8`):
+
+```sql
+-- predicado SOQL bruto anexado server-side (validado: sem ';', sem SELECT
+-- aninhado, <= 4000 caracteres)
+SELECT Name FROM salesforce_scan('sf', 'Lead', filter := 'Status = ''Open''')
+LIMIT 10;
+
+-- overrides de modo/transporte/chunks por chamada
+SELECT count(*) FROM salesforce_scan('sf', 'Lead', query_mode := 'queryAll');
+SELECT Id FROM salesforce_scan('sf', 'Account', transport := 'bulk', chunks := 4);
+```
+
+Projeção e pushdown de predicados do plano funcionam exatamente como nas
+tabelas de catálogo, e o SOQL gerado aparece em `salesforce_last_soql()`.
+
+### 11.3 Retomando um job Bulk concluído
+
+Se uma carga morre no meio do stream de um job Bulk que já concluiu no
+Salesforce, `salesforce_bulk_resume(catalog, job_id)` re-emite as linhas de
+resultado sem reexecutar a consulta. As colunas vêm do header CSV do job
+(VARCHAR):
+
+```sql
+SELECT Id, Name
+FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
+```
+
+## 12. Diagnósticos
 
 A extensão fornece funções de tabela voltadas ao usuário que explicam o que
 o último scan fez. A mais completa é `salesforce_query_cost()`:
@@ -972,7 +1133,7 @@ Pontos a conhecer:
 - **Campo não-picklist → 0 linhas.** Um campo que existe mas não é picklist
   devolve zero linhas em `salesforce_picklist_values()` — não é erro.
 
-### Agregados server-side explícitos (`salesforce_aggregate`)
+## 13. Agregados server-side (opt-in)
 
 Quando você só quer o agregado — um total, uma média, um mínimo/máximo ou uma
 contagem — e não quer trazer as linhas para o DuckDB, a table function
@@ -983,9 +1144,11 @@ autenticada** do catálogo que você já anexou (o primeiro argumento é o alias
 do `ATTACH`, ex. `'sf'`), então não há credenciais na chamada.
 
 Isto é **opt-in**, não um pushdown transparente: é você quem escolhe pedir o
-agregado server-side. O `COUNT(*)` continua sendo o único agregado com
-pushdown automático em um `SELECT` normal (seção 6); os demais agregados você
-pede explicitamente com esta função.
+agregado server-side. O pushdown transparente cobre apenas `COUNT`,
+`COUNT(DISTINCT)`, `MIN` e `MAX` sem agrupamento (seção 6, kill-switch
+`sf_aggregate_pushdown`); `SUM`/`AVG`, `GROUP BY` e formatos com filtros
+residuais nunca são reescritos de forma transparente — esses você pede
+explicitamente com esta função.
 
 Todos os argumentos são literais `VARCHAR`. Cada termo de `aggregates` pode ter
 um alias no estilo SOQL (separado por espaço, ex. `MIN(AnnualRevenue) minRev`).
@@ -1055,98 +1218,7 @@ função honra `sf_query_mode` e registra o SOQL nos diagnósticos
   relacionamento/polymorphic vão direto ao SOQL e qualquer erro do Salesforce
   aparece como veio.
 
-## 12. Lendo registros arquivados e excluídos (queryAll)
-
-Por padrão, um scan vê apenas os registros vivos. Para também incluir os
-registros **arquivados** e os **excluídos** por soft delete que o Salesforce
-ainda mantém, mude o modo de leitura da sessão com `sf_query_mode`:
-
-```sql
-SET sf_query_mode='queryAll';
-
-SELECT Id, Name, IsDeleted
-FROM sf.Account
-LIMIT 10;
-```
-
-- O padrão é `'query'` (só registros vivos); `'queryAll'` lê pela capacidade
-  `queryAll` do Salesforce, que devolve também arquivados e deletados.
-- Os deletados aparecem com `IsDeleted = true`, então você pode filtrar ou
-  separar esses registros com SQL normal.
-- O modo se aplica ao scan REST (endpoint `/queryAll`), ao scan Bulk (job com
-  `operation: "queryAll"`) e às sondagens de `COUNT()` e de `MIN(Id)` /
-  `MAX(Id)`. Por isso, o COUNT pushdown, o transporte `auto` e as faixas de
-  PK do Bulk chunking passam a refletir também os deletados e arquivados.
-- Um valor inválido gera um erro claro
-  (`sf_query_mode must be 'query' or 'queryAll'`).
-
-Caveat: isto **não** é histórico, CDC nem replicação, e não é um snapshot
-local — apenas expõe a capacidade de leitura do Salesforce naquele scan. A
-utility `salesforce_query()` é sempre `query` e ignora `sf_query_mode`.
-
-### 12.1 O padrão de delete-sync para cargas incrementais
-
-**Uma deleção atualiza o `SystemModstamp`** para o horário da exclusão, e a
-linha deletada permanece visível via `queryAll` (`IsDeleted = true`) até a
-purga da lixeira (~15 dias) — então uma carga por watermark rodando `queryAll`
-dentro dessa janela captura os deletes no próprio watermark. O que a carga
-por watermark **não** captura: a purga (lixeira esvaziada antes da próxima
-carga) — daí a varredura periódica de deletados:
-
-```sql
--- opção 1: varredura via queryAll (predicado server-side; as linhas ficam
--- varríveis por ~15 dias na lixeira)
-SET sf_query_mode='queryAll';
-SELECT Id FROM sf.Lead WHERE IsDeleted = true;
--- -> marque `is_deleted = true` (ou exclua) esses ids no destino e volte
---    sf_query_mode='query'
-
--- opção 2: janela exata pela API de replicação (getDeleted), com timestamp
--- de deleção (janelas de até 15 minutos por chamada)
-SELECT id, deleted_date, source
-FROM salesforce_deleted_ids('sf', 'Lead',
-    since := '2026-09-30T00:00:00', until := '2026-09-30T00:15:00');
-
--- horizonte maior: fallback queryAll, deleted_date NULL (retenção ~15 dias)
-SELECT id FROM salesforce_deleted_ids('sf', 'Lead', since := '2026-09-20T00:00:00');
-```
-
-Agende a varredura (ex.: diária): faça o upsert das linhas alteradas pela
-carga por watermark e depois marque/remova os ids que a varredura retornar.
-
-### 12.2 Scans diretos sem a camada de catálogo
-
-`salesforce_scan(catalog, object)` faz um scan de um sObject usando as
-credenciais de um catálogo anexado — útil para configuração por consulta sem
-tocar nas settings de sessão (ex.: orquestradores que compartilham conexão):
-
-```sql
--- predicado SOQL bruto anexado server-side (validado: sem ';', sem SELECT
--- aninhado, <= 4000 caracteres)
-SELECT Name FROM salesforce_scan('sf', 'Lead', filter := 'Status = ''Open''')
-LIMIT 10;
-
--- overrides de modo/transporte/chunks por chamada
-SELECT count(*) FROM salesforce_scan('sf', 'Lead', query_mode := 'queryAll');
-SELECT Id FROM salesforce_scan('sf', 'Account', transport := 'bulk', chunks := 4);
-```
-
-Projeção e pushdown de predicados do plano funcionam exatamente como nas
-tabelas de catálogo, e o SOQL gerado aparece em `salesforce_last_soql()`.
-
-### 12.3 Retomando um job Bulk concluído
-
-Se uma carga morre no meio do stream de um job Bulk que já concluiu no
-Salesforce, `salesforce_bulk_resume(catalog, job_id)` re-emite as linhas de
-resultado sem reexecutar a consulta. As colunas vêm do header CSV do job
-(VARCHAR):
-
-```sql
-SELECT Id, Name
-FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
-```
-
-## 13. Report Bridge (opt-in)
+## 14. Report Bridge (opt-in)
 
 Liga **relatórios** do Salesforce ao DuckDB para descoberta e validação — não
 extração grande. Um relatório é uma definição feita pelo negócio, não uma query
@@ -1180,9 +1252,16 @@ Ressalvas principais:
   só é produzido para relatórios tabulares de objeto único com identificadores
   seguros e operadores suportados; senão `translatable = false`, `soql = NULL`, e
   `caveats` explicam o motivo. Sempre valide contra a amostra antes de escalar.
+- Tokens de coluna builtin do relatório não são nomes de API de campo. Só
+  resolvem os pares comprovados em uma org real: Contact
+  `ADDRESS2_CITY/STATE/COUNTRY/COUNTRY_CODE` → `MailingCity/State/Country/CountryCode`,
+  Contact `PHONE1/PHONE2/PHONE3` → `Phone/Fax/MobilePhone` e User `CELL` →
+  `MobilePhone` (desde a v0.23.0). Cada candidato ainda é validado contra o
+  describe do objeto; qualquer outro token continua sem resolver e torna o
+  relatório não traduzível.
 - Relatórios summary/matrix não são suportados neste corte (apenas tabular).
 
-## 14. Limitações
+## 15. Limitações
 
 Conheça estes limites antes de construir sobre a extensão:
 
@@ -1198,9 +1277,15 @@ Conheça estes limites antes de construir sobre a extensão:
   ignorados e predicados sobre subcampos são residuais.
 - **A origem de schema tooling produz tipos mais grosseiros** e reduz o
   pushdown.
-- **O pushdown de agregação é apenas para COUNT.**
+- **O pushdown transparente de agregados é limitado** a `COUNT`,
+  `COUNT(DISTINCT)`, `MIN` e `MAX` sem agrupamento e com zero filtros
+  residuais; `SUM`/`AVG` e `GROUP BY` exigem o `salesforce_aggregate()`
+  explícito.
 - **Os PK chunks não têm ordem global** e podem ser desiguais ou vazios.
 - **As plataformas validadas no CI** são `linux_amd64` + `windows_amd64`
   (baseline) e `osx_arm64` (extra); `osx_amd64`, outros ARM e wasm ainda não
   foram validados. TLS ao vivo no macOS foi validado pelo mantenedor, não no CI.
-- **Ainda não está no catálogo community**, e o projeto é **pré-1.0**.
+- **Os slots do catálogo community são atualizados de forma independente**:
+  o catálogo publica por versão do DuckDB, então um slot mais antigo pode
+  servir uma versão anterior da extensão até o catálogo atualizá-lo. O projeto
+  é **pré-1.0**.

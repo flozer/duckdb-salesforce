@@ -31,7 +31,7 @@
 21. [What Must Be Rewritten](#21-what-must-be-rewritten)
 22. [What Should Be Abstracted Into a Generic SaaS-Connector Layer](#22-what-should-be-abstracted-into-a-generic-saas-connector-layer)
 - [Appendix A: API-Selection Decision Logic (REST vs Bulk 2.0 vs GraphQL)](#appendix-a-api-selection-decision-logic)
-- [Appendix B: Future "Vault Mode" (Salesforce → Parquet → Offline DuckDB)](#appendix-b-future-vault-mode)
+- [Appendix B: Future "Vault Mode" (Salesforce → Parquet → Offline DuckDB)](#appendix-b-future-vault-mode-salesforce--parquet--offline-duckdb)
 
 ---
 
@@ -717,10 +717,12 @@ Unlike Firebird's empty dependency list, this declares real deps:
 | **v0.16.0–v0.17.0** | Transparent aggregate pushdown | An `OptimizerExtension` rewrites `Aggregate→Scan` into SOQL: `COUNT(field)`, then `COUNT(DISTINCT)` and `MIN`/`MAX` (kill switch `sf_aggregate_pushdown`). `SUM`/`AVG` stay opt-in via `salesforce_aggregate()` (Salesforce aggregates in floating point). |
 | **v0.17.1** | DuckDB v1.5.6 | Compatibility-only release adding v1.5.6 to the matrix. |
 | **v0.18.0** | Relationship graph, cut 3 | Opt-in child-direction recursion in `salesforce_relationship_graph()`. |
-| **v0.19.0–v0.19.2** | Delete sync + Bulk resume | `salesforce_deleted_ids()` (Replication API `getDeleted()` for short windows, queryAll `IsDeleted` scan for wider ones), `salesforce_bulk_resume()`, per-catalog `ATTACH` overrides, error hints, then fixes. |
+| **v0.19.0–v0.19.2** | Delete sync + Bulk resume | `salesforce_deleted_ids()` (v0.19.0: `getDeleted()` for short windows, queryAll sweep for wider ones; since v0.19.1 `getDeleted()` is the primary source for any window, with the paginated queryAll sweep opt-in via `source := 'queryAll'`; `latest_date_covered` in v0.19.2), `salesforce_bulk_resume()`, `salesforce_scan()`, per-catalog `ATTACH` overrides, error hints. |
 | **v0.20.0–v0.20.2** | DuckDB 2.0, dual-line | One source tree builds on v1.5.x and v2.0.x (`SF_DUCKDB_V2` + `salesforce_duckdb_compat.hpp`); v2.0 cardinality fix. |
 | **v0.21.0–v0.22.0** | Matrix {v1.5.6, v2.0.0, v2.0.1} | Older v1.5.x refs dropped; v2.0.1 added. No runtime change. |
 | **v0.22.1** | Public connected apps | `client_secret` optional on every refresh-token path (empty value omitted from the token request); base64 decoder UB fix. |
+| **v0.23.0** (not tagged; ships in v0.23.1) | Report Bridge token map | Fixture-backed builtin token map: Contact `ADDRESS2_CITY/STATE/COUNTRY/COUNTRY_CODE` to `Mailing*`, Contact `PHONE1/2/3` to `Phone/Fax/MobilePhone`, User `CELL` to `MobilePhone`; still Describe-validated. |
+| **v0.23.1** | macOS TLS validated | Live TLS on macOS works with no setup (system bundle `/etc/ssl/cert.pem`); `SSL_CERT_FILE` only for Keychain-only / corporate-proxy roots; corrected TLS failure hint. |
 
 **Not pursued:** the original plan's later milestones — a GraphQL pushdown
 path (Appendix A) and "Vault Mode" persisted/offline materialization
@@ -735,8 +737,8 @@ historical/not-implemented) — their body content is otherwise kept
 verbatim as a design-history record.
 
 **Open / planned work** is tracked live in [docs/ROADMAP.md](ROADMAP.md), and
-notably includes macOS live-TLS trust-store validation and further
-fixture-backed Report Bridge token mappings. Transparent `COUNT(field)`,
+notably includes further fixture-backed Report Bridge token mappings
+(macOS live TLS was validated in v0.23.1). Transparent `COUNT(field)`,
 `COUNT(DISTINCT)` and `MIN`/`MAX` pushdown shipped in v0.16.0–v0.17.0;
 transparent `SUM`/`AVG` will not ship (Salesforce aggregates in floating point,
 so results would change) — use `salesforce_aggregate()`.

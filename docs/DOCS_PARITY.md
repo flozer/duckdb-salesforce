@@ -18,13 +18,21 @@ Rule:
 | Function manual | `docs/en/function_manual.md` | `docs/pt/function_manual.md` | Paired |
 | Windows guide | `docs/en/guide_windows.md` | pending | Needs PT counterpart before a broad public release |
 | Linux guide | `docs/en/guide_linux.md` | pending | Needs PT counterpart before a broad public release |
-| Install (quick) | `docs/INSTALL.md` | covered inside `docs/pt/usage_guide.md` | Acceptable for now |
+| Install (quick) | `docs/INSTALL.md` | covered inside `docs/pt/usage_guide.md` | Acceptable for now (PT install coverage lives in the PT usage guide) |
+| Connected App setup | `docs/CONNECTED_APP.md` | `docs/CONNECTED_APP.pt-BR.md` | Paired |
 | Architecture | `docs/ARCHITECTURE.md` | n/a | Internal/developer doc (EN); Appendix C is historical |
+
+## English-only repository files
+
+`README.md`, `SMOKE.md`, `SECURITY.md`, and `CHANGELOG.md` are English-only by
+design: they are repository front-matter, maintainer validation procedure,
+security policy, and release history. User-facing PT coverage of the same
+topics lives in `docs/pt/usage_guide.md` and `docs/pt/function_manual.md`.
 
 ## Release notes (EN, historical record)
 
-`docs/RELEASE_NOTES_v0.4.md` … `docs/RELEASE_NOTES_v0.8.md` and
-`RELEASE_NOTES_v0.7.1.md` are EN release evidence/notes. PT counterparts are
+`docs/RELEASE_NOTES_v0.2.md` … `docs/RELEASE_NOTES_v0.23.1.md` are EN release
+evidence/notes and the historical record of each release. PT counterparts are
 optional unless a note becomes public onboarding material.
 
 ## Project-management records

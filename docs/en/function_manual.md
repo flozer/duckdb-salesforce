@@ -50,17 +50,30 @@ summary plus example per function.
 - [Level 2 - Session settings](#level-2---session-settings-set-)
 - [Level 3 - Diagnostics and observability](#level-3---diagnostics-and-observability)
 - [Level 4 - Utility / standalone functions](#level-4---utility--standalone-functions)
+- [Level 4b - Picklist values and record types](#level-4b---picklist-values-and-record-types)
+- [Level 4c - Direct scans and incremental sync](#level-4c---direct-scans-and-incremental-sync)
 - [Level 5 - Server-side aggregates](#level-5---server-side-aggregates)
+- [Level 6 - Report Bridge](#level-6---report-bridge)
 - [Pushdown reference](#pushdown-reference)
 - [Debug / test-only functions](#debug--test-only-functions)
+- [Documentation premise](#documentation-premise)
 
 ## Runtime requirement
 
-The extension talks to Salesforce over the REST and Bulk APIs using an
-OAuth refresh-token flow. You need a Connected App that issues a
-`client_id`, `client_secret`, and a `refresh_token` for a user with read
+The extension talks to Salesforce over the REST and Bulk APIs using OAuth
+2.0: either the refresh-token flow (a `client_id` and a `refresh_token`, plus
+a `client_secret` only when the connected app has one - public connected apps
+such as the Salesforce CLI's have none) or the JWT bearer flow (a
+`client_id`, a `username`, and an RSA private key). The user must have read
 access to the objects you query. See `docs/CONNECTED_APP.md` for how to
-provision those credentials.
+provision Connected App credentials, and the `auth_source` section below for
+every credential source.
+
+Install the signed build from the DuckDB community registry
+(`INSTALL salesforce FROM community; LOAD salesforce;`, live at `v0.23.1` via
+duckdb/community-extensions#3836) or load an own-repo / local build with
+`SET allow_unsigned_extensions = true;`. Supported DuckDB versions: v1.5.6,
+v2.0.0, and v2.0.1.
 
 The attached catalog is **read-only**. The extension issues SOQL queries
 and reads results; it never writes back to Salesforce.
@@ -81,7 +94,8 @@ sObjects are resolved lazily: an sObject's schema is fetched only when you
 first reference it, not at attach time, so attaching even a huge org is
 cheap. Authentication uses the OAuth refresh-token flow — the extension
 exchanges your refresh token for a short-lived access token and the
-instance URL, and refreshes as needed. The catalog is **read-only**: no
+instance URL, and refreshes as needed — or, with `auth_source 'jwt'`, the
+JWT bearer flow (see below). The catalog is **read-only**: no
 INSERT/UPDATE/DELETE/DDL is allowed against attached sObjects.
 
 The `salesforce://<org>` string is a logical label for the attached org;
@@ -95,11 +109,17 @@ Parameters:
 |---|---|---|---|
 | `TYPE salesforce` | yes | — | Selects this storage extension |
 | `auth_source` | no | `'options'` | Where credentials come from: `'options'`, `'env'`, `'sfdx_url'`, or `'jwt'` |
-| `client_id` | with `'options'` | — | Connected App consumer key |
+| `client_id` | with `'options'` / `'jwt'` | — | Connected App consumer key (the JWT issuer for `'jwt'`) |
 | `client_secret` | no | — | Connected App consumer secret (omit for public connected apps without a secret) |
 | `refresh_token` | with `'options'` | — | OAuth refresh token for the read user |
+| `username` | with `'jwt'` | — | Salesforce user the JWT bearer flow impersonates |
+| `private_key_file` | no (`'jwt'` only) | `SF_JWT_KEY_FILE` | Path to an unencrypted PEM RSA key; local dev only, prefer the environment variable |
 | `login_url` | no | `https://login.salesforce.com` | OAuth host; use the My Domain / sandbox host where applicable |
-| `api_version` | no | extension default | Salesforce API version, e.g. `60.0` |
+| `api_version` | no | `v60.0` | Salesforce API version, e.g. `v60.0` |
+| `query_mode` | no | session `sf_query_mode` | Per-catalog override: `'query'` or `'queryAll'` |
+| `transport` | no | session `sf_force_transport` | Per-catalog override: `'rest'`, `'bulk'`, or `'auto'` |
+| `bulk_chunks` | no | session `sf_bulk_chunks` | Per-catalog override: `1`-`8` |
+| `read_only` | no | — | Accepted and ignored (the catalog is always read-only) |
 
 Use `login_url` to point at a sandbox (`https://test.salesforce.com`) or a
 My Domain login host.
@@ -819,90 +839,7 @@ SET sf_relationship_depth = 2;
 SELECT Account.Owner.Name FROM sf.Contact LIMIT 10;
 ```
 
-### `salesforce_bulk_resume(catalog, job_id)`
-
-#### What it does
-
-Re-streams the result rows of an existing Bulk API 2.0 query job by id — the
-recovery path when a load dies mid-stream of a job that already completed
-server-side (the retry does not re-create the job or re-run the query).
-
-#### How it works
-
-- Arguments: attached `catalog`, Bulk `job_id` (15-32 alphanumeric chars).
-- The first result page is fetched at bind; its CSV header defines the output
-  schema (one VARCHAR column per field — Bulk CSV carries no type metadata).
-- Rows stream lazily page-by-page following the Sforce-Locator.
-- Invalid or expired job ids fail fast with the surfaced errorCode + remedy
-  hint.
-
-#### Why use it
-
-A Bulk load that dies mid-stream no longer forces a full re-run: point this
-function at the completed job and keep going.
-
-#### Daily use
-
-```sql
-SELECT Id, Name
-FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
-```
-
-### `salesforce_deleted_ids(catalog, object [, since] [, until] [, source])`
-
-#### What it does
-
-Returns the ids deleted in the org for an sObject within a time window — the
-sync primitive that watermark-based incremental loads need. **A delete updates
-`SystemModstamp`** to the deletion time, and the deleted row stays visible via
-`queryAll` (`IsDeleted = true`) until purged (~15 days) — so a watermark load
-running `queryAll` inside that window captures deletes within the watermark
-itself. What it misses: **purges** (bin emptied before the next load), objects
-with no `IsDeleted` field (e.g. `User`), and exact deletion timestamps —
-covered by this function's getDeleted() source.
-
-#### How it works
-
-- Arguments: attached `catalog`, sObject `object`; optional named `since` /
-  `until` ISO-8601 timestamps (defaults: last 15 minutes → now); optional
-  `source` override.
-- Default source (`getDeleted`): Replication API `getDeleted()` — exact
-  `deleted_date` per id, **any window width** (Salesforce serves the window
-  and the function resumes from `latestDateCovered` until fully covered), and
-  works for objects with no `IsDeleted` field (e.g. `User`). Duplicate ids
-  across resume slices are deduplicated.
-- Opt-in source (`source := 'queryAll'`): one paginated `queryAll` scan
-  (`WHERE IsDeleted = true AND SystemModstamp >= since`) — `deleted_date` is
-  NULL (Salesforce does not expose deletion timestamps there); the recycle
-  bin holds rows only ~15 days, so sweep periodically. Objects with no
-  `IsDeleted` field (e.g. `User`) fail with `INVALID_FIELD` — use the
-  default source for those.
-- Output columns: `id`, `deleted_date`, `source`, `latest_date_covered`
-  (the coverage frontier the API confirmed; NULL for the queryAll source —
-  a value earlier than `until` means the window was NOT fully covered).
-
-#### Why use it
-
-The watermark upsert pattern captures in-window deletes when running
-`queryAll`, but misses **purges** and objects without `IsDeleted`. Pair it
-with a periodic delete sweep: upsert the changed rows, then mark/remove the
-ids this function returns.
-
-#### Daily use
-
-```sql
--- any window (getDeleted, exact dates)
-SELECT id, deleted_date FROM salesforce_deleted_ids('sf', 'Lead',
-    since := '2026-09-15T00:00:00');
-
--- sweep-style (queryAll, no exact dates)
-SELECT id FROM salesforce_deleted_ids('sf', 'Lead',
-    since := '2026-09-20T00:00:00', source := 'queryAll');
-```
-
 ### `sf_query_mode`
-
-#
 
 **Per-catalog ATTACH overrides:** `query_mode`, `transport` and `bulk_chunks`
 can also be set as ATTACH options — `ATTACH 'salesforce://org' AS sf (TYPE
@@ -910,7 +847,7 @@ salesforce, ..., query_mode 'queryAll')` — and then apply to that catalog only
 independent of the session settings (concurrent catalogs on one connection
 cannot leak scan mode into each other).
 
-### What it does
+#### What it does
 
 Chooses the Salesforce read capability a scan uses, and so whether archived
 and soft-deleted records are returned alongside live rows.
@@ -1054,8 +991,9 @@ WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
 
 ## Level 3 - Diagnostics and observability
 
-These are no-argument table functions that report on the **last scan** in
-the current session. They are best-effort and reflect a single-thread
+Except for `salesforce_relationship_graph()` (an on-demand metadata
+enumerator that takes a catalog and an object), these are no-argument table
+functions that report on the **last scan** in the current session. They are best-effort and reflect a single-thread
 snapshot; under parallel Bulk execution they describe the coordinating
 thread's view.
 
@@ -1504,8 +1442,12 @@ SELECT * FROM salesforce_last_scan_pages();
 
 ## Level 4 - Utility / standalone functions
 
-These functions take credentials as named arguments and do **not** require
-an `ATTACH`. They are useful for one-off schema inspection or raw queries.
+`salesforce_describe()` and `salesforce_query()` take credentials as named
+arguments and do **not** require an `ATTACH`; they are useful for one-off
+schema inspection or raw queries. The metadata functions that follow
+(`salesforce_metadata_objects()`, `salesforce_metadata_fields()`,
+`salesforce_refresh_metadata()`) take an attached catalog alias instead and
+work on that catalog's shared, read-only metadata cache.
 
 ### `salesforce_describe(object, client_id := ..., ...)`
 
@@ -1529,19 +1471,20 @@ Arguments:
 | `login_url :=` | no | OAuth host (default `https://login.salesforce.com`) |
 | `api_version :=` | no | Salesforce API version |
 
-Output columns (names approximate):
+Output columns:
 
 | Column | Type | Notes |
 |---|---|---|
 | `name` | VARCHAR | Field API name |
 | `sf_type` | VARCHAR | Salesforce field type |
 | `duckdb_type` | VARCHAR | Mapped DuckDB type |
-| `nillable` | BOOLEAN | Whether the field accepts NULL |
+| `nullable` | BOOLEAN | Whether the field accepts NULL |
 | `length` | BIGINT | Declared length (text fields) |
 | `precision` | BIGINT | Numeric precision |
 | `scale` | BIGINT | Numeric scale |
 | `filterable` | BOOLEAN | Whether the field can appear in a SOQL WHERE |
 | `sortable` | BOOLEAN | Whether the field can appear in ORDER BY |
+| `unknown_type` | BOOLEAN | `true` when the Salesforce type has no specific mapping (falls back to VARCHAR) |
 
 #### Why use it
 
@@ -1574,6 +1517,9 @@ applied. Arguments mirror `salesforce_describe`, except the first
 positional argument is the SOQL string instead of an object name; the same
 credential named arguments apply. It is query-only and does not honor
 `sf_query_mode` (it never reads archived or soft-deleted records).
+
+Output columns: `record_index` (BIGINT, position of the record in the
+result) and `record_json` (VARCHAR, the raw record JSON).
 
 #### Why use it
 
@@ -1833,6 +1779,141 @@ that is not a Salesforce catalog, produces a clear error.
 ```sql
 -- record types
 SELECT developer_name, label, is_default FROM salesforce_record_types('sf', 'Account');
+```
+
+## Level 4c - Direct scans and incremental sync
+
+Three read-only table functions for pipelines. Each reuses an org you have
+already attached - the first argument is the `ATTACH` alias, and the function
+reuses that catalog's authenticated session (no re-auth, no credentials in the
+call).
+
+### `salesforce_scan(catalog, object, filter := ..., query_mode := ..., transport := ..., chunks := ...)`
+
+#### What it does
+
+Scans an sObject directly with an attached catalog's credentials, without the
+catalog table layer (`sf.<Object>`), and lets a single query override the scan
+mode, transport, and PK chunking without touching session settings.
+
+#### How it works
+
+Arguments:
+
+| Argument | Required | Meaning |
+|---|---|---|
+| `catalog` | yes | `ATTACH` alias (positional) |
+| `object` | yes | sObject API name (positional; letters, digits, `_`) |
+| `filter :=` | no | Raw SOQL predicate (without the `WHERE` keyword) AND-ed into the server-side `WHERE`; rejected if it contains `;` or a nested `SELECT`, or exceeds 4000 chars |
+| `query_mode :=` | no | `'query'` or `'queryAll'`; overrides `sf_query_mode` for this call |
+| `transport :=` | no | `'rest'`, `'bulk'`, or `'auto'`; overrides `sf_force_transport` for this call |
+| `chunks :=` | no | `1`-`8` Bulk PK chunks; overrides `sf_bulk_chunks` for this call |
+
+- It takes exactly two positional arguments; everything else is a named
+  parameter.
+- The schema comes from the object's describe at bind time - the same columns
+  and types as `sf.<Object>`.
+- Projection pushdown, plan-predicate pushdown, and the safety rules are
+  identical to catalog tables; the generated SOQL shows up in
+  `salesforce_last_soql()`.
+
+#### Why use it
+
+Orchestrators (dbt, Airflow, notebooks) that share one connection can pick
+the scan mode per query - for example read soft-deleted rows for one model
+only - without a `SET` that would leak into every other query, and without
+attaching a second catalog.
+
+#### Daily use
+
+```sql
+SELECT Id, Name
+FROM salesforce_scan('sf', 'Lead', filter := 'Status = ''Open''')
+LIMIT 10;
+
+SELECT count(*) FROM salesforce_scan('sf', 'Lead', query_mode := 'queryAll');
+SELECT Id FROM salesforce_scan('sf', 'Account', transport := 'bulk', chunks := 4);
+```
+
+### `salesforce_deleted_ids(catalog, object, since := ..., until := ..., source := ...)`
+
+#### What it does
+
+Returns the ids deleted in the org for an sObject within a time window — the
+sync primitive that watermark-based incremental loads need. **A delete updates
+`SystemModstamp`** to the deletion time, and the deleted row stays visible via
+`queryAll` (`IsDeleted = true`) until purged (~15 days) — so a watermark load
+running `queryAll` inside that window captures deletes within the watermark
+itself. What it misses: **purges** (bin emptied before the next load), objects
+with no `IsDeleted` field (e.g. `User`), and exact deletion timestamps —
+covered by this function's getDeleted() source.
+
+#### How it works
+
+- Arguments: attached `catalog`, sObject `object`; optional named `since` /
+  `until` ISO-8601 timestamps (defaults: last 15 minutes → now); optional
+  `source` override.
+- Default source (`getDeleted`): Replication API `getDeleted()` — exact
+  `deleted_date` per id, **any window width** (Salesforce serves the window
+  and the function resumes from `latestDateCovered` until fully covered), and
+  works for objects with no `IsDeleted` field (e.g. `User`). Duplicate ids
+  across resume slices are deduplicated.
+- Opt-in source (`source := 'queryAll'`): one paginated `queryAll` scan
+  (`WHERE IsDeleted = true AND SystemModstamp >= since`) — `deleted_date` is
+  NULL (Salesforce does not expose deletion timestamps there); the recycle
+  bin holds rows only ~15 days, so sweep periodically. Objects with no
+  `IsDeleted` field (e.g. `User`) fail with `INVALID_FIELD` — use the
+  default source for those.
+- Output columns: `id`, `deleted_date`, `source`, `latest_date_covered`
+  (the coverage frontier the API confirmed; NULL for the queryAll source —
+  a value earlier than `until` means the window was NOT fully covered).
+
+#### Why use it
+
+The watermark upsert pattern captures in-window deletes when running
+`queryAll`, but misses **purges** and objects without `IsDeleted`. Pair it
+with a periodic delete sweep: upsert the changed rows, then mark/remove the
+ids this function returns.
+
+#### Daily use
+
+```sql
+-- any window (getDeleted, exact dates)
+SELECT id, deleted_date FROM salesforce_deleted_ids('sf', 'Lead',
+    since := '2026-09-15T00:00:00');
+
+-- sweep-style (queryAll, no exact dates)
+SELECT id FROM salesforce_deleted_ids('sf', 'Lead',
+    since := '2026-09-20T00:00:00', source := 'queryAll');
+```
+
+### `salesforce_bulk_resume(catalog, job_id)`
+
+#### What it does
+
+Re-streams the result rows of an existing Bulk API 2.0 query job by id — the
+recovery path when a load dies mid-stream of a job that already completed
+server-side (the retry does not re-create the job or re-run the query).
+
+#### How it works
+
+- Arguments: attached `catalog`, Bulk `job_id` (15-32 alphanumeric chars).
+- The first result page is fetched at bind; its CSV header defines the output
+  schema (one VARCHAR column per field — Bulk CSV carries no type metadata).
+- Rows stream lazily page-by-page following the Sforce-Locator.
+- Invalid or expired job ids fail fast with the surfaced errorCode + remedy
+  hint.
+
+#### Why use it
+
+A Bulk load that dies mid-stream no longer forces a full re-run: point this
+function at the completed job and keep going.
+
+#### Daily use
+
+```sql
+SELECT Id, Name
+FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
 ```
 
 ## Level 5 - Server-side aggregates

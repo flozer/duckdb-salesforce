@@ -48,13 +48,37 @@ WHERE function_name LIKE 'salesforce%' OR function_name = 'sf_url_encode';
 Este manual continua sendo a referência completa; os metadados no banco são
 um resumo de uma linha mais um exemplo por função.
 
+### Sumário
+
+- [Requisito de execução](#requisito-de-execução)
+- [Nível 1 - Org anexada](#nível-1---org-anexada-tipo-de-armazenamento-salesforce)
+- [Nível 2 - Configurações de sessão](#nível-2---configurações-de-sessão-set-)
+- [Nível 3 - Diagnóstico e observabilidade](#nível-3---diagnóstico-e-observabilidade)
+- [Nível 4 - Funções utilitárias / autônomas](#nível-4---funções-utilitárias--autônomas)
+- [Nível 4b - Valores de picklist e record types](#nível-4b---valores-de-picklist-e-record-types)
+- [Nível 4c - Scans diretos e sincronização incremental](#nível-4c---scans-diretos-e-sincronização-incremental)
+- [Nível 5 - Agregados server-side](#nível-5---agregados-server-side)
+- [Nível 6 - Report Bridge](#nível-6---report-bridge)
+- [Referência de pushdown](#referência-de-pushdown)
+- [Funções de depuração / exclusivas de teste](#funções-de-depuração--exclusivas-de-teste)
+- [Premissa de documentação](#premissa-de-documentação)
+
 ## Requisito de execução
 
-A extensão se comunica com o Salesforce pelas APIs REST e Bulk usando o
-fluxo OAuth de refresh token. Você precisa de um Connected App que emita um
-`client_id`, um `client_secret` e um `refresh_token` para um usuário com
+A extensão se comunica com o Salesforce pelas APIs REST e Bulk usando OAuth
+2.0: pelo fluxo de refresh token (um `client_id` e um `refresh_token`, mais um
+`client_secret` apenas quando o connected app tiver um - connected apps
+públicos, como o do Salesforce CLI, não têm) ou pelo fluxo JWT bearer (um
+`client_id`, um `username` e uma chave privada RSA). O usuário precisa ter
 acesso de leitura aos objetos consultados. Consulte
-`docs/CONNECTED_APP.pt-BR.md` para saber como provisionar essas credenciais.
+`docs/CONNECTED_APP.pt-BR.md` para provisionar as credenciais do Connected
+App, e a seção `auth_source` abaixo para todas as fontes de credencial.
+
+Instale o build assinado pelo catálogo community do DuckDB
+(`INSTALL salesforce FROM community; LOAD salesforce;`, no ar na `v0.23.1` via
+duckdb/community-extensions#3836) ou carregue um build do próprio repositório /
+local com `SET allow_unsigned_extensions = true;`. Versões do DuckDB
+suportadas: v1.5.6, v2.0.0 e v2.0.1.
 
 O catálogo anexado é **somente leitura**. A extensão emite consultas SOQL e
 lê os resultados; nunca grava de volta no Salesforce.
@@ -80,19 +104,26 @@ A string `salesforce://<org>` é apenas um rótulo lógico para a org anexada;
 instância real é descoberta durante a troca do token OAuth.
 
 A extensão troca o refresh token por um access token de curta duração e pela
-URL da instância, e renova esse access token conforme necessário.
+URL da instância, e renova esse access token conforme necessário — ou, com
+`auth_source 'jwt'`, usa o fluxo JWT bearer (veja abaixo).
 
 Parâmetros do `ATTACH`:
 
 | Parâmetro | Obrigatório | Padrão | Significado |
 |---|---|---|---|
 | `TYPE salesforce` | sim | — | Seleciona esta extensão de armazenamento |
-| `client_id` | sim | — | Consumer key do Connected App |
+| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais: `'options'`, `'env'`, `'sfdx_url'` ou `'jwt'` |
+| `client_id` | com `'options'` / `'jwt'` | — | Consumer key do Connected App (o *issuer* do JWT em `'jwt'`) |
 | `client_secret` | não | — | Consumer secret do Connected App (omita em connected apps públicos, sem secret) |
-| `refresh_token` | sim | — | Refresh token OAuth do usuário de leitura |
+| `refresh_token` | com `'options'` | — | Refresh token OAuth do usuário de leitura |
+| `username` | com `'jwt'` | — | Usuário Salesforce que o fluxo JWT bearer personifica |
+| `private_key_file` | não (só `'jwt'`) | `SF_JWT_KEY_FILE` | Caminho de uma chave PEM RSA não criptografada; só para dev local, prefira a variável de ambiente |
 | `login_url` | não | `https://login.salesforce.com` | Host OAuth; use o host de My Domain / sandbox quando aplicável |
-| `api_version` | não | padrão da extensão | Versão da API do Salesforce, ex. `60.0` |
-| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais OAuth: `'options'`, `'env'`, `'sfdx_url'` ou `'jwt'` |
+| `api_version` | não | `v60.0` | Versão da API do Salesforce, ex. `v60.0` |
+| `query_mode` | não | `sf_query_mode` da sessão | Override por catálogo: `'query'` ou `'queryAll'` |
+| `transport` | não | `sf_force_transport` da sessão | Override por catálogo: `'rest'`, `'bulk'` ou `'auto'` |
+| `bulk_chunks` | não | `sf_bulk_chunks` da sessão | Override por catálogo: `1`-`8` |
+| `read_only` | não | — | Aceita e ignorada (o catálogo é sempre somente leitura) |
 
 Notas de comportamento:
 
@@ -536,113 +567,6 @@ trabalhando.
 SET sf_timeout_read_s = 300;  -- dá a um COUNT() pesado até 5 min por tentativa
 ```
 
-### `sf_bulk_chunks`
-
-#### O que faz
-
-Divide um scan Bulk em N faixas de chave primária (PK chunking) buscadas em
-paralelo.
-
-#### Como funciona
-
-- Tipo: `BIGINT`
-- Padrão: `1`
-- Limite máximo: `8`
-
-Cada chunk é uma faixa de PK buscada em sua própria thread (uma thread por
-chunk). Aplica-se **apenas** quando o transporte Bulk é usado; não tem
-efeito em scans REST.
-
-#### Para que serve
-
-Acelera extrações grandes via Bulk ao paralelizar a leitura de faixas de
-chave primária.
-
-#### Uso no dia a dia
-
-```sql
-SET sf_force_transport = 'bulk';
-SET sf_bulk_chunks = 4;
-SELECT Id, Name FROM sf.Account;
-```
-
-### `sf_bulk_poll_budget`
-
-#### O que faz
-
-Limita quantas vezes um job Bulk é consultado (poll) até concluir antes de
-falhar rápido.
-
-#### Como funciona
-
-- Tipo: `BIGINT`
-- Padrão: `600` (~250 ms por poll)
-
-`BulkStartJob` consulta o status do job até `JobComplete`. Quando a contagem
-atinge o orçamento, levanta um erro claro que nomeia esta configuração, em
-vez de consultar para sempre. A contagem ao vivo aparece em
-`salesforce_query_cost().bulk_polls`, então um job que estoura o tempo mostra
-até onde chegou.
-
-#### Para que serve
-
-Uma janela grande de backfill pode legitimamente precisar de mais de 600
-polls; aumente o orçamento para ela. Reduza para falhar mais rápido em testes
-ou sessões interativas.
-
-#### Uso no dia a dia
-
-```sql
-SET sf_force_transport = 'bulk';
-SET sf_bulk_poll_budget = 2000;   -- deixa um job demorado concluir
-
-SELECT Id FROM sf.BigObject__c
-WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
-  AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
-
-SELECT bulk_polls FROM salesforce_query_cost();
-```
-
-### `sf_bulk_require_predicate`
-
-#### O que faz
-
-Recusa uma leitura Bulk que **não** empurra nenhum predicado para o SOQL
-(extração do objeto inteiro), antes de criar qualquer job.
-
-#### Como funciona
-
-- Tipo: `BOOLEAN`
-- Padrão: `false` (apenas orientação)
-
-Quando `true`, um scan Bulk com `where_pushed` vazio falha rápido com um
-`BinderException`. O padrão `false` mantém o comportamento inalterado — a
-`salesforce_query_cost().guidance` ainda alerta sobre a leitura sem filtro. O
-guard checa o predicado **empurrado**, não o texto SQL: um `WHERE` que fica
-residual (ex.: uma função sobre a coluna, veja a seção 13) não o satisfaz.
-
-#### Para que serve
-
-Para backfills grandes planejados: força toda leitura Bulk a passar por uma
-janela empurrada de `CreatedDate` / `SystemModstamp`, de modo que um scan
-acidental do objeto inteiro apareça como erro, não como over-fetch de milhões
-de linhas.
-
-#### Uso no dia a dia
-
-```sql
-SET sf_force_transport = 'bulk';
-SET sf_bulk_require_predicate = true;
-
--- falha rápido: nenhum predicado empurrado
--- SELECT Id FROM sf.BigObject__c;
-
--- prossegue: a faixa de CreatedDate é empurrada para o SOQL
-SELECT Id FROM sf.BigObject__c
-WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
-  AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
-```
-
 ### Governador de cota da API
 
 O governador consulta o recurso `/limits` do Salesforce e o limite
@@ -921,93 +845,7 @@ SET sf_relationship_depth = 2;
 SELECT Account.Owner.Name FROM sf.Contact LIMIT 10;
 ```
 
-### `salesforce_bulk_resume(catalog, job_id)`
-
-#### O que faz
-
-Re-emite as linhas de resultado de um job de consulta Bulk API 2.0 existente,
-por id — o caminho de recuperação quando uma carga morre no meio do stream de
-um job que já concluiu no Salesforce (o retry não recria o job nem reexecuta a
-consulta).
-
-#### Como funciona
-
-- Argumentos: `catalog` anexado, `job_id` do Bulk (15-32 caracteres
-  alfanuméricos).
-- A primeira página de resultados é buscada no bind; o header CSV define o
-  schema de saída (uma coluna VARCHAR por campo — o CSV do Bulk não traz tipos).
-- As linhas fazem stream página a página seguindo o Sforce-Locator.
-- Ids de job inválidos ou expirados falham rápido com o errorCode + dica.
-
-#### Para que serve
-
-Uma carga Bulk que morre no meio do stream não força mais a reexecução
-completa: aponte esta função para o job concluído e continue.
-
-#### Uso no dia a dia
-
-```sql
-SELECT Id, Name
-FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
-```
-
-### `salesforce_deleted_ids(catalog, object [, since] [, until] [, source])`
-
-#### O que faz
-
-Retorna os ids deletados na org para um sObject dentro de uma janela de tempo —
-o primitivo de sincronia que cargas incrementais por watermark precisam. **Uma
-deleção atualiza o `SystemModstamp`** para o horário da exclusão, e a linha
-deletada permanece visível via `queryAll` (`IsDeleted = true`) até a purga
-(~15 dias) — então uma carga por watermark rodando `queryAll` dentro dessa
-janela captura os deletes no próprio watermark. O que ela perde: **purgas**
-(lixeira esvaziada antes da próxima carga), objetos sem campo `IsDeleted`
-(ex.: `User`) e timestamps exatos de deleção — cobertos pela fonte
-getDeleted() desta função.
-
-#### Como funciona
-
-- Argumentos: `catalog` anexado, `object`; parâmetros nomeados opcionais
-  `since` / `until` em ISO-8601 (padrão: últimos 15 minutos até agora); e
-  `source` opcional.
-- Fonte padrão (`getDeleted`): API de replicação `getDeleted()` —
-  `deleted_date` exato por id, **qualquer largura de janela** (o Salesforce
-  atende a janela e a função retoma de `latestDateCovered` até cobri-la por
-  completo), e funciona para objetos sem campo `IsDeleted` (ex.: `User`). Ids
-  duplicados entre fatias de retomada são deduplicados.
-- Fonte opt-in (`source := 'queryAll'`): um scan `queryAll` paginado
-  (`WHERE IsDeleted = true AND SystemModstamp >= since`) — `deleted_date` é
-  NULL (o Salesforce não expõe o timestamp de deleção ali); a lixeira retém
-  linhas por ~15 dias, então varra periodicamente. Objetos sem campo
-  `IsDeleted` (ex.: `User`) falham com `INVALID_FIELD` — use a fonte padrão
-  para eles.
-- Colunas de saída: `id`, `deleted_date`, `source`, `latest_date_covered`
-  (a fronteira de cobertura confirmada pela API; NULL na fonte queryAll —
-  um valor anterior a `until` significa que a janela NÃO foi totalmente
-  coberta).
-
-#### Para que serve
-
-A carga por watermark captura os deletes dentro da janela quando roda
-`queryAll`, mas perde **purgas** e objetos sem `IsDeleted`. Combine-a com uma
-varredura periódica: faça o upsert das linhas alteradas e depois marque/remova
-os ids que esta função retorna.
-
-#### Uso no dia a dia
-
-```sql
--- qualquer janela (getDeleted, datas exatas)
-SELECT id, deleted_date FROM salesforce_deleted_ids('sf', 'Lead',
-    since := '2026-09-15T00:00:00');
-
--- estilo varredura (queryAll, sem datas exatas)
-SELECT id FROM salesforce_deleted_ids('sf', 'Lead',
-    since := '2026-09-20T00:00:00', source := 'queryAll');
-```
-
 ### `sf_query_mode`
-
-#
 
 **Overrides por catálogo no ATTACH:** `query_mode`, `transport` e `bulk_chunks`
 também podem ser definidos como opções do ATTACH — `ATTACH 'salesforce://org'
@@ -1015,7 +853,7 @@ AS sf (TYPE salesforce, ..., query_mode 'queryAll')` — e valem apenas para
 aquele catálogo, independente das settings de sessão (catálogos concorrentes na
 mesma conexão não vazam modo de scan entre si).
 
-### O que faz
+#### O que faz
 
 Escolhe se um scan lê apenas os registros vivos do sObject ou se também
 inclui os registros arquivados e excluídos (soft delete) que o Salesforce
@@ -1056,10 +894,118 @@ SET sf_query_mode = 'queryAll';
 SELECT Id, Name, IsDeleted FROM sf.Account LIMIT 10;
 ```
 
+### `sf_bulk_chunks`
+
+#### O que faz
+
+Divide um scan Bulk em N faixas de chave primária (PK chunking) buscadas em
+paralelo.
+
+#### Como funciona
+
+- Tipo: `BIGINT`
+- Padrão: `1`
+- Limite máximo: `8`
+
+Cada chunk é uma faixa de PK buscada em sua própria thread (uma thread por
+chunk). Aplica-se **apenas** quando o transporte Bulk é usado; não tem
+efeito em scans REST.
+
+#### Para que serve
+
+Acelera extrações grandes via Bulk ao paralelizar a leitura de faixas de
+chave primária.
+
+#### Uso no dia a dia
+
+```sql
+SET sf_force_transport = 'bulk';
+SET sf_bulk_chunks = 4;
+SELECT Id, Name FROM sf.Account;
+```
+
+### `sf_bulk_poll_budget`
+
+#### O que faz
+
+Limita quantas vezes um job Bulk é consultado (poll) até concluir antes de
+falhar rápido.
+
+#### Como funciona
+
+- Tipo: `BIGINT`
+- Padrão: `600` (~250 ms por poll)
+
+`BulkStartJob` consulta o status do job até `JobComplete`. Quando a contagem
+atinge o orçamento, levanta um erro claro que nomeia esta configuração, em
+vez de consultar para sempre. A contagem ao vivo aparece em
+`salesforce_query_cost().bulk_polls`, então um job que estoura o tempo mostra
+até onde chegou.
+
+#### Para que serve
+
+Uma janela grande de backfill pode legitimamente precisar de mais de 600
+polls; aumente o orçamento para ela. Reduza para falhar mais rápido em testes
+ou sessões interativas.
+
+#### Uso no dia a dia
+
+```sql
+SET sf_force_transport = 'bulk';
+SET sf_bulk_poll_budget = 2000;   -- deixa um job demorado concluir
+
+SELECT Id FROM sf.BigObject__c
+WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
+  AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
+
+SELECT bulk_polls FROM salesforce_query_cost();
+```
+
+### `sf_bulk_require_predicate`
+
+#### O que faz
+
+Recusa uma leitura Bulk que **não** empurra nenhum predicado para o SOQL
+(extração do objeto inteiro), antes de criar qualquer job.
+
+#### Como funciona
+
+- Tipo: `BOOLEAN`
+- Padrão: `false` (apenas orientação)
+
+Quando `true`, um scan Bulk com `where_pushed` vazio falha rápido com um
+`BinderException`. O padrão `false` mantém o comportamento inalterado — a
+`salesforce_query_cost().guidance` ainda alerta sobre a leitura sem filtro. O
+guard checa o predicado **empurrado**, não o texto SQL: um `WHERE` que fica
+residual (ex.: uma função sobre a coluna, veja a seção 13) não o satisfaz.
+
+#### Para que serve
+
+Para backfills grandes planejados: força toda leitura Bulk a passar por uma
+janela empurrada de `CreatedDate` / `SystemModstamp`, de modo que um scan
+acidental do objeto inteiro apareça como erro, não como over-fetch de milhões
+de linhas.
+
+#### Uso no dia a dia
+
+```sql
+SET sf_force_transport = 'bulk';
+SET sf_bulk_require_predicate = true;
+
+-- falha rápido: nenhum predicado empurrado
+-- SELECT Id FROM sf.BigObject__c;
+
+-- prossegue: a faixa de CreatedDate é empurrada para o SOQL
+SELECT Id FROM sf.BigObject__c
+WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
+  AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
+```
+
 ## Nível 3 - Diagnóstico e observabilidade
 
-Estas são funções de tabela sem argumentos que reportam sobre o **último
-scan** da sessão atual. São de melhor esforço e refletem um instantâneo de
+Com exceção de `salesforce_relationship_graph()` (um enumerador de metadados
+sob demanda que recebe um catálogo e um objeto), estas são funções de tabela
+sem argumentos que reportam sobre o **último scan** da sessão atual. São de melhor esforço e refletem um instantâneo de
 thread única; sob execução Bulk paralela, descrevem a visão da thread
 coordenadora.
 
@@ -1486,6 +1432,110 @@ SELECT Id, Name FROM sf.Account;
 SELECT * FROM salesforce_last_scan_pages();
 ```
 
+## Nível 4 - Funções utilitárias / autônomas
+
+`salesforce_describe()` e `salesforce_query()` recebem as credenciais como
+argumentos nomeados e **não** exigem um `ATTACH`; são úteis para inspeção
+pontual de schema ou consultas brutas. As funções de metadados que vêm em
+seguida (`salesforce_metadata_objects()`, `salesforce_metadata_fields()`,
+`salesforce_refresh_metadata()`) recebem o alias de um catálogo anexado e
+trabalham sobre o cache de metadados compartilhado e somente leitura desse
+catálogo.
+
+### `salesforce_describe(object, client_id := ..., ...)`
+
+#### O que faz
+
+Descreve o schema de um único sObject sem anexar a org, retornando uma linha
+por campo.
+
+#### Como funciona
+
+Recebe o nome do objeto e as credenciais como argumentos e devolve os
+metadados de cada campo.
+
+Argumentos:
+
+| Argumento | Obrigatório | Significado |
+|---|---|---|
+| `object` | sim | Nome de API do sObject a descrever (posicional) |
+| `client_id :=` | sim | Consumer key do Connected App |
+| `client_secret :=` | não | Consumer secret do Connected App (omita em connected apps públicos) |
+| `refresh_token :=` | sim | Refresh token OAuth |
+| `login_url :=` | não | Host OAuth (padrão `https://login.salesforce.com`) |
+| `api_version :=` | não | Versão da API do Salesforce |
+
+Colunas de saída:
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| `name` | VARCHAR | Nome de API do campo |
+| `sf_type` | VARCHAR | Tipo de campo do Salesforce |
+| `duckdb_type` | VARCHAR | Tipo DuckDB mapeado |
+| `nullable` | BOOLEAN | Se o campo aceita NULL |
+| `length` | BIGINT | Comprimento declarado (campos de texto) |
+| `precision` | BIGINT | Precisão numérica |
+| `scale` | BIGINT | Escala numérica |
+| `filterable` | BOOLEAN | Se o campo pode aparecer em um WHERE de SOQL |
+| `sortable` | BOOLEAN | Se o campo pode aparecer em ORDER BY |
+| `unknown_type` | BOOLEAN | `true` quando o tipo do Salesforce não tem mapeamento específico (cai para VARCHAR) |
+
+#### Para que serve
+
+Permite inspecionar o schema de um único sObject sem anexar o catálogo
+inteiro da org — bom para descobrir tipos e quais campos são filtráveis.
+
+#### Uso no dia a dia
+
+```sql
+SELECT *
+FROM salesforce_describe(
+  'Account',
+  client_id     := 'KEY',
+  client_secret := 'SECRET',
+  refresh_token := 'TOKEN'
+);
+```
+
+### `salesforce_query(soql, client_id := ..., ...)`
+
+#### O que faz
+
+Executa uma consulta SOQL bruta e retorna cada registro de resultado como
+uma string JSON, uma por linha.
+
+#### Como funciona
+
+É um utilitário de baixo nível: nenhum mapeamento de schema ou planejamento
+de pushdown é aplicado. Os argumentos espelham os de `salesforce_describe`,
+exceto que o primeiro argumento posicional é a string SOQL em vez do nome do
+objeto; os mesmos argumentos nomeados de credencial se aplicam.
+
+Esta utility é sempre `query` (apenas registros vivos): ela **não** honra a
+configuração `sf_query_mode` e nunca lê registros arquivados ou excluídos.
+Para isso, use um catálogo anexado com `sf_query_mode = 'queryAll'` ou
+`salesforce_scan(..., query_mode := 'queryAll')`.
+
+Colunas de saída: `record_index` (BIGINT, posição do registro no resultado) e
+`record_json` (VARCHAR, o JSON bruto do registro).
+
+#### Para que serve
+
+Útil quando você quer enviar um SOQL exatamente como escreveu, sem a camada
+de tradução e tipagem da extensão.
+
+#### Uso no dia a dia
+
+```sql
+SELECT *
+FROM salesforce_query(
+  'SELECT Id, Name FROM Account LIMIT 10',
+  client_id     := 'KEY',
+  client_secret := 'SECRET',
+  refresh_token := 'TOKEN'
+);
+```
+
 ### `salesforce_metadata_objects(catalog)`
 
 #### O que faz
@@ -1618,6 +1668,26 @@ SELECT * FROM salesforce_refresh_metadata('sf', 'Account');  -- re-descreve Acco
 SELECT * FROM salesforce_refresh_metadata('sf');
 ```
 
+## Nível 4b - Valores de picklist e record types
+
+Duas funções de tabela de metadados, somente leitura, expõem em linhas os
+catálogos de picklist e os record types de um sObject. Ambas leem o
+**describe** REST padrão do objeto — a mesma resposta de describe que traz
+`picklistValues` por campo e `recordTypeInfos` por objeto. Nenhuma delas usa a
+Metadata API, SOAP ou a Tooling API do Salesforce, e nenhuma faz deploy,
+retrieve ou altera qualquer coisa: são estritamente somente leitura.
+
+Ambas reutilizam uma org que você já anexou — o primeiro argumento é o alias
+do `ATTACH`, e a função reaproveita a sessão autenticada desse catálogo (sem
+nova autenticação, sem credenciais na chamada).
+
+O describe fica **em cache por `ATTACH`**: o conector busca o describe bruto
+de um objeto uma vez e o reutiliza nas duas funções e em chamadas repetidas. É
+um cache apenas em memória — não há cache em disco. Para enxergar uma mudança
+de schema (um novo valor de picklist, um novo record type) numa sessão longa,
+limpe o cache com `salesforce_refresh_metadata(catalog [, object])`; a próxima
+chamada busca de novo.
+
 ### `salesforce_picklist_values(catalog, object, field)`
 
 #### O que faz
@@ -1743,100 +1813,150 @@ do objeto.
 SELECT developer_name, label, is_default FROM salesforce_record_types('sf', 'Account');
 ```
 
-## Nível 4 - Funções utilitárias / autônomas
+## Nível 4c - Scans diretos e sincronização incremental
 
-Estas funções recebem as credenciais como argumentos nomeados e **não**
-exigem um `ATTACH`. São úteis para inspeção pontual de schema ou consultas
-brutas.
+Três funções de tabela somente leitura para pipelines. Cada uma reutiliza uma
+org que você já anexou — o primeiro argumento é o alias do `ATTACH`, e a
+função reaproveita a sessão autenticada desse catálogo (sem nova autenticação,
+sem credenciais na chamada).
 
-### `salesforce_describe(object, client_id := ..., ...)`
+### `salesforce_scan(catalog, object, filter := ..., query_mode := ..., transport := ..., chunks := ...)`
 
 #### O que faz
 
-Descreve o schema de um único sObject sem anexar a org, retornando uma linha
-por campo.
+Faz o scan de um sObject direto com as credenciais de um catálogo anexado, sem
+passar pela camada de tabelas do catálogo (`sf.<Object>`), e permite que uma
+única consulta sobrescreva o modo de scan, o transporte e o PK chunking sem
+mexer nas configurações de sessão.
 
 #### Como funciona
-
-Recebe o nome do objeto e as credenciais como argumentos e devolve os
-metadados de cada campo.
 
 Argumentos:
 
 | Argumento | Obrigatório | Significado |
 |---|---|---|
-| `object` | sim | Nome de API do sObject a descrever (posicional) |
-| `client_id :=` | sim | Consumer key do Connected App |
-| `client_secret :=` | não | Consumer secret do Connected App (omita em connected apps públicos) |
-| `refresh_token :=` | sim | Refresh token OAuth |
-| `login_url :=` | não | Host OAuth (padrão `https://login.salesforce.com`) |
-| `api_version :=` | não | Versão da API do Salesforce |
+| `catalog` | sim | Alias do `ATTACH` (posicional) |
+| `object` | sim | Nome de API do sObject (posicional; letras, dígitos, `_`) |
+| `filter :=` | não | Predicado SOQL bruto (sem a palavra `WHERE`) combinado com AND no `WHERE` do servidor; rejeitado se tiver `;` ou um `SELECT` aninhado, ou passar de 4000 caracteres |
+| `query_mode :=` | não | `'query'` ou `'queryAll'`; sobrescreve `sf_query_mode` nesta chamada |
+| `transport :=` | não | `'rest'`, `'bulk'` ou `'auto'`; sobrescreve `sf_force_transport` nesta chamada |
+| `chunks :=` | não | `1`-`8` PK chunks do Bulk; sobrescreve `sf_bulk_chunks` nesta chamada |
 
-Colunas de saída (nomes aproximados):
-
-| Coluna | Tipo | Notas |
-|---|---|---|
-| `name` | VARCHAR | Nome de API do campo |
-| `sf_type` | VARCHAR | Tipo de campo do Salesforce |
-| `duckdb_type` | VARCHAR | Tipo DuckDB mapeado |
-| `nillable` | BOOLEAN | Se o campo aceita NULL |
-| `length` | BIGINT | Comprimento declarado (campos de texto) |
-| `precision` | BIGINT | Precisão numérica |
-| `scale` | BIGINT | Escala numérica |
-| `filterable` | BOOLEAN | Se o campo pode aparecer em um WHERE de SOQL |
-| `sortable` | BOOLEAN | Se o campo pode aparecer em ORDER BY |
+- Recebe exatamente dois argumentos posicionais; todo o resto é parâmetro
+  nomeado.
+- O schema vem do describe do objeto no bind — as mesmas colunas e tipos de
+  `sf.<Object>`.
+- Pushdown de projeção, pushdown de predicados do plano e as regras de
+  segurança são idênticos aos das tabelas do catálogo; o SOQL gerado aparece em
+  `salesforce_last_soql()`.
 
 #### Para que serve
 
-Permite inspecionar o schema de um único sObject sem anexar o catálogo
-inteiro da org — bom para descobrir tipos e quais campos são filtráveis.
+Orquestradores (dbt, Airflow, notebooks) que compartilham uma conexão podem
+escolher o modo de scan por consulta — por exemplo, ler registros excluídos
+logicamente só em um modelo — sem um `SET` que vazaria para todas as outras
+consultas e sem anexar um segundo catálogo.
 
 #### Uso no dia a dia
 
 ```sql
-SELECT *
-FROM salesforce_describe(
-  'Account',
-  client_id     := 'KEY',
-  client_secret := 'SECRET',
-  refresh_token := 'TOKEN'
-);
+SELECT Id, Name
+FROM salesforce_scan('sf', 'Lead', filter := 'Status = ''Open''')
+LIMIT 10;
+
+SELECT count(*) FROM salesforce_scan('sf', 'Lead', query_mode := 'queryAll');
+SELECT Id FROM salesforce_scan('sf', 'Account', transport := 'bulk', chunks := 4);
 ```
 
-### `salesforce_query(soql, client_id := ..., ...)`
+### `salesforce_deleted_ids(catalog, object, since := ..., until := ..., source := ...)`
 
 #### O que faz
 
-Executa uma consulta SOQL bruta e retorna cada registro de resultado como
-uma string JSON, uma por linha.
+Retorna os ids deletados na org para um sObject dentro de uma janela de tempo —
+o primitivo de sincronia que cargas incrementais por watermark precisam. **Uma
+deleção atualiza o `SystemModstamp`** para o horário da exclusão, e a linha
+deletada permanece visível via `queryAll` (`IsDeleted = true`) até a purga
+(~15 dias) — então uma carga por watermark rodando `queryAll` dentro dessa
+janela captura os deletes no próprio watermark. O que ela perde: **purgas**
+(lixeira esvaziada antes da próxima carga), objetos sem campo `IsDeleted`
+(ex.: `User`) e timestamps exatos de deleção — cobertos pela fonte
+getDeleted() desta função.
 
 #### Como funciona
 
-É um utilitário de baixo nível: nenhum mapeamento de schema ou planejamento
-de pushdown é aplicado. Os argumentos espelham os de `salesforce_describe`,
-exceto que o primeiro argumento posicional é a string SOQL em vez do nome do
-objeto; os mesmos argumentos nomeados de credencial se aplicam.
-
-Esta utility é sempre `query` (apenas registros vivos): ela **não** honra a
-configuração `sf_query_mode`. Para incluir registros arquivados/excluídos,
-escreva a consulta diretamente contra a capacidade `queryAll` do Salesforce.
+- Argumentos: `catalog` anexado, `object`; parâmetros nomeados opcionais
+  `since` / `until` em ISO-8601 (padrão: últimos 15 minutos até agora); e
+  `source` opcional.
+- Fonte padrão (`getDeleted`): API de replicação `getDeleted()` —
+  `deleted_date` exato por id, **qualquer largura de janela** (o Salesforce
+  atende a janela e a função retoma de `latestDateCovered` até cobri-la por
+  completo), e funciona para objetos sem campo `IsDeleted` (ex.: `User`). Ids
+  duplicados entre fatias de retomada são deduplicados.
+- Fonte opt-in (`source := 'queryAll'`): um scan `queryAll` paginado
+  (`WHERE IsDeleted = true AND SystemModstamp >= since`) — `deleted_date` é
+  NULL (o Salesforce não expõe o timestamp de deleção ali); a lixeira retém
+  linhas por ~15 dias, então varra periodicamente. Objetos sem campo
+  `IsDeleted` (ex.: `User`) falham com `INVALID_FIELD` — use a fonte padrão
+  para eles.
+- Colunas de saída: `id`, `deleted_date`, `source`, `latest_date_covered`
+  (a fronteira de cobertura confirmada pela API; NULL na fonte queryAll —
+  um valor anterior a `until` significa que a janela NÃO foi totalmente
+  coberta).
 
 #### Para que serve
 
-Útil quando você quer enviar um SOQL exatamente como escreveu, sem a camada
-de tradução e tipagem da extensão.
+A carga por watermark captura os deletes dentro da janela quando roda
+`queryAll`, mas perde **purgas** e objetos sem `IsDeleted`. Combine-a com uma
+varredura periódica: faça o upsert das linhas alteradas e depois marque/remova
+os ids que esta função retorna.
 
 #### Uso no dia a dia
 
 ```sql
-SELECT *
-FROM salesforce_query(
-  'SELECT Id, Name FROM Account LIMIT 10',
-  client_id     := 'KEY',
-  client_secret := 'SECRET',
-  refresh_token := 'TOKEN'
-);
+-- qualquer janela (getDeleted, datas exatas)
+SELECT id, deleted_date FROM salesforce_deleted_ids('sf', 'Lead',
+    since := '2026-09-15T00:00:00');
+
+-- estilo varredura (queryAll, sem datas exatas)
+SELECT id FROM salesforce_deleted_ids('sf', 'Lead',
+    since := '2026-09-20T00:00:00', source := 'queryAll');
 ```
+
+### `salesforce_bulk_resume(catalog, job_id)`
+
+#### O que faz
+
+Re-emite as linhas de resultado de um job de consulta Bulk API 2.0 existente,
+por id — o caminho de recuperação quando uma carga morre no meio do stream de
+um job que já concluiu no Salesforce (o retry não recria o job nem reexecuta a
+consulta).
+
+#### Como funciona
+
+- Argumentos: `catalog` anexado, `job_id` do Bulk (15-32 caracteres
+  alfanuméricos).
+- A primeira página de resultados é buscada no bind; o header CSV define o
+  schema de saída (uma coluna VARCHAR por campo — o CSV do Bulk não traz tipos).
+- As linhas fazem stream página a página seguindo o Sforce-Locator.
+- Ids de job inválidos ou expirados falham rápido com o errorCode + dica.
+
+#### Para que serve
+
+Uma carga Bulk que morre no meio do stream não força mais a reexecução
+completa: aponte esta função para o job concluído e continue.
+
+#### Uso no dia a dia
+
+```sql
+SELECT Id, Name
+FROM salesforce_bulk_resume('sf', '7504x00000ABCDef');
+```
+
+## Nível 5 - Agregados server-side
+
+Uma única função de tabela que executa para você uma consulta SOQL de
+agregação e devolve o resultado calculado, em vez de trazer as linhas para o
+DuckDB. Ela reutiliza uma org que você já anexou.
 
 ### `salesforce_aggregate(catalog, object, aggregates [, filter [, group_by]])`
 
@@ -2137,15 +2257,112 @@ Salesforce em um determinado scan.
 > nível. Nomes, argumentos, formatos de saída e a própria existência podem
 > mudar sem aviso. Não construa fluxos de produção sobre estas funções.
 
-- `salesforce_describe_calls()` — DEBUG / SOMENTE-TESTE. Instrumentação de
-  contagem de chamadas à API Describe.
-- `salesforce_global_describe_calls()` — DEBUG / SOMENTE-TESTE.
-  Instrumentação de contagem de chamadas à API Global Describe.
-- `salesforce_tooling_calls()` — DEBUG / SOMENTE-TESTE. Instrumentação de
-  contagem de chamadas à Tooling API.
-- `salesforce_last_bulk_create_body()` — DEBUG / SOMENTE-TESTE. O corpo da
-  requisição da chamada mais recente de criação de job Bulk. Não é uma API
-  estável.
+### `salesforce_describe_calls()`
+
+> **DEBUG / SOMENTE-TESTE — não é uma API estável.**
+
+#### O que faz
+
+Informa a contagem de chamadas à API Describe — instrumentação usada para
+verificar com que frequência a extensão aciona o Describe.
+
+#### Como funciona
+
+Função de tabela sem argumentos que devolve a instrumentação de contagem de
+chamadas Describe. O formato é interno e pode mudar.
+
+#### Para que serve
+
+Só para depurar ou testar a resolução de schema; permite que um teste afirme
+que chamadas de describe foram (ou não foram) feitas.
+
+#### Uso no dia a dia
+
+```sql
+SELECT Id, Name FROM sf.Account;
+SELECT * FROM salesforce_describe_calls();
+```
+
+### `salesforce_global_describe_calls()`
+
+> **DEBUG / SOMENTE-TESTE — não é uma API estável.**
+
+#### O que faz
+
+Informa a contagem de chamadas à API Global Describe.
+
+#### Como funciona
+
+Função de tabela sem argumentos que devolve a instrumentação de contagem de
+chamadas Global Describe. O formato é interno e pode mudar.
+
+#### Para que serve
+
+Só para depurar ou testar com que frequência a extensão faz um describe
+global.
+
+#### Uso no dia a dia
+
+```sql
+SELECT * FROM salesforce_global_describe_calls();
+```
+
+### `salesforce_tooling_calls()`
+
+> **DEBUG / SOMENTE-TESTE — não é uma API estável.**
+
+#### O que faz
+
+Informa a contagem de chamadas à Tooling API.
+
+#### Como funciona
+
+Função de tabela sem argumentos que devolve a instrumentação de contagem de
+chamadas à Tooling API. O formato é interno e pode mudar. Relevante quando
+`sf_schema_source = 'tooling'`.
+
+#### Para que serve
+
+Só para depurar ou testar a descoberta de schema baseada na Tooling API.
+
+#### Uso no dia a dia
+
+```sql
+SET sf_schema_source = 'tooling';
+SELECT Id, Name FROM sf.Account;
+SELECT * FROM salesforce_tooling_calls();
+```
+
+### `salesforce_last_bulk_create_body()`
+
+> **DEBUG / SOMENTE-TESTE — não é uma API estável.**
+
+#### O que faz
+
+Devolve o corpo da requisição da chamada mais recente de criação de job Bulk.
+
+#### Como funciona
+
+Função de tabela sem argumentos que expõe o corpo bruto que a extensão enviou
+por último para criar um job Bulk. O formato é interno e pode mudar.
+
+#### Para que serve
+
+Só para depurar ou testar a criação de jobs Bulk — por exemplo, para
+confirmar o SOQL ou o chunking embutido na requisição do job.
+
+#### Uso no dia a dia
+
+```sql
+SET sf_force_transport = 'bulk';
+SELECT Id, Name FROM sf.Account;
+SELECT * FROM salesforce_last_bulk_create_body();
+```
+
+### Outros helpers de depuração
+
+> **DEBUG / SOMENTE-TESTE — não é uma API estável.**
+
 - `salesforce_decode(fields_json, records_json)` — DEBUG / SOMENTE-TESTE.
   Decodifica JSON bruto de campos/registros do Salesforce em linhas
   tipadas; usado para testar o caminho de decodificação isoladamente.
