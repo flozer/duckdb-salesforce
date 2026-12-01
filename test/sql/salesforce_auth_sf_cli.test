@@ -1,0 +1,120 @@
+# name: test/sql/salesforce_auth_sf_cli.test
+# description: auth_source = sf_cli, with the Salesforce CLI's output mocked
+#              via sf_mock_sf_cli_output (no process is started)
+# group: [salesforce]
+
+require salesforce
+
+statement ok
+SET sf_mock_token_status = 200;
+
+statement ok
+SET sf_mock_token_body = '{"access_token":"AT","instance_url":"https://x.my.salesforce.com"}';
+
+statement ok
+SET sf_mock_describe_body = '{"name":"X","fields":[{"name":"Id","type":"id"},{"name":"Name","type":"string"}]}';
+
+statement ok
+SET sf_mock_query_body = '{"done":true,"records":[{"Id":"r1","Name":"Acme"}]}';
+
+# === happy path: the CLI's auth URL feeds the refresh-token flow ===========
+# PlatformCLI has an empty client secret, as real CLI auth URLs do; the mock
+# token endpoint rejects an empty client_secret= (#95).
+statement ok
+SET sf_mock_sf_cli_output = '{"status":0,"result":{"sfdxAuthUrl":"force://PlatformCLI::rt@mydom.my.salesforce.com"}}';
+
+statement ok
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+
+query I
+SELECT Name FROM sf.Account;
+----
+Acme
+
+statement ok
+DETACH sf;
+
+# A username is a valid --target-org too.
+statement ok
+ATTACH 'salesforce://user.name@example.com' AS sf (TYPE salesforce, auth_source 'sf_cli');
+
+statement ok
+DETACH sf;
+
+# === invalid org: rejected before the CLI would run ========================
+statement error
+ATTACH 'salesforce://bad;alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+org 'bad;alias' may contain only letters, digits
+
+statement error
+ATTACH 'salesforce://-h' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+must not start with '-'
+
+# === CLI failure: exit code + the CLI's error name/message, on one line ====
+statement ok
+SET sf_mock_sf_cli_output = '{"name":"NamedOrgNotFoundError","message":"Parsing --target-org \n\tNo authorization information found for nope.","status":2}';
+
+statement error
+ATTACH 'salesforce://nope' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+failed (exit 2): NamedOrgNotFoundError - Parsing --target-org No authorization information found for nope.
+
+# A failed run whose output still carries an auth URL must not echo it.
+statement ok
+SET sf_mock_sf_cli_output = '{"status":1,"name":"SomeError","result":{"sfdxAuthUrl":"force://ci:cs:SECRET_TOKEN@mydom.my.salesforce.com"}}';
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+failed (exit 1): SomeError
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+<!REGEX>:.*SECRET_TOKEN.*
+
+# === malformed output ======================================================
+statement ok
+SET sf_mock_sf_cli_output = 'not json at all';
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+returned no auth URL for org 'my-alias'
+
+statement ok
+SET sf_mock_sf_cli_output = '{"status":0,"result":{}}';
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+returned no auth URL for org 'my-alias'
+
+# An invalid URL is reported without echoing it.
+statement ok
+SET sf_mock_sf_cli_output = '{"status":0,"result":{"sfdxAuthUrl":"not-a-force-url-SECRET_TOKEN"}}';
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+the auth URL from the Salesforce CLI is not a valid SFDX auth URL
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+<!REGEX>:.*SECRET_TOKEN.*
+
+# === enable_external_access = false refuses sf_cli =========================
+# Last: this setting cannot be re-enabled in the same database.
+statement ok
+SET sf_mock_sf_cli_output = '{"status":0,"result":{"sfdxAuthUrl":"force://PlatformCLI::rt@mydom.my.salesforce.com"}}';
+
+statement ok
+SET enable_external_access = false;
+
+statement error
+ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+disabled because enable_external_access is false
