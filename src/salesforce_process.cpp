@@ -39,16 +39,23 @@ ProcessResult RunProcess(const vector<string> &argv, int timeout_seconds, size_t
 	D_ASSERT(!argv.empty());
 	const string &prog = argv[0];
 
+	// Close-on-exec on both ends (dup2 below clears it on the child's stdout copy).
+	// pipe2 sets it atomically, so a process spawned by another thread can't
+	// inherit the write end and delay EOF; macOS has no pipe2. Other fds rely on
+	// close-on-exec as well, as in libuv, Rust and Go.
 	int fds[2];
-	if (pipe(fds) != 0) {
+#ifdef __linux__
+	int prc = pipe2(fds, O_CLOEXEC);
+#else
+	int prc = pipe(fds);
+#endif
+	if (prc != 0) {
 		throw IOException("salesforce: could not create a pipe to run '%s' (%s).", prog, strerror(errno));
 	}
-	// The read end must not leak into the child; the write end becomes the
-	// child's stdout via dup2 below (dup2 clears FD_CLOEXEC on the copy).
-	// Other fds follow the standard close-on-exec convention (as in libuv,
-	// Rust and Go); none are closed explicitly.
+#ifndef __linux__
 	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
 	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+#endif
 
 	posix_spawn_file_actions_t actions;
 	posix_spawn_file_actions_init(&actions);
