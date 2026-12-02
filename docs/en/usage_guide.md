@@ -179,7 +179,7 @@ instead of a whole catalog, use `salesforce_scan()` (section 11.2).
 
 The `auth_source` `ATTACH` option chooses *where* the OAuth credentials come
 from. The OAuth refresh-token flow is unchanged — only the source differs.
-There are four modes:
+There are five modes:
 
 - **`options`** (default): credentials are read from the inline `ATTACH`
   options `client_id` and `refresh_token` (required), plus optional
@@ -202,6 +202,17 @@ There are four modes:
 
   ```sql
   ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'sfdx_url');
+  ```
+
+- **`sf_cli`**: credentials come from the Salesforce CLI. The part of the path
+  after `salesforce://` is your CLI org alias or username; the extension runs
+  `sf org auth show-sfdx-auth-url` for that org on each `ATTACH` and keeps the
+  result in memory only. Requires `sf` on the `PATH` and an org authorized with
+  `sf org login web`; macOS and Linux only for now. See the function manual for
+  the full requirements.
+
+  ```sql
+  ATTACH 'salesforce://my-dev-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
   ```
 
 - **`jwt`**: the OAuth 2.0 JWT bearer flow, ideal for headless / CI / pipeline
@@ -228,8 +239,8 @@ There are four modes:
   either admin-approved, or pre-authorized by the user through the digital
   certificate ("Use digital signatures") JWT setup.
 
-The `api_version` option works in all four modes. With `env`, `sfdx_url`, and
-`jwt`, the refresh-token credential options are not needed (the source wins).
+The `api_version` option works in all five modes. With `env`, `sfdx_url`,
+`jwt`, and `sf_cli`, the refresh-token credential options are not needed (the source wins).
 
 #### Example: terminal
 
@@ -258,6 +269,13 @@ duckdb
 
 ```sql
 ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'sfdx_url');
+```
+
+Or let the extension ask the Salesforce CLI directly, which keeps the refresh
+token out of the environment (use your own CLI alias; `sf org list` shows them):
+
+```sql
+ATTACH 'salesforce://my-dev-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
 ```
 
 #### Example: web UI / backend service

@@ -251,6 +251,7 @@ read-only sObject tables when visible to the authenticated user.
 | `env` | Terminals, Python jobs, notebooks, CI secrets. |
 | `sfdx_url` | Reuse a Salesforce CLI auth URL (`SF_SFDX_AUTH_URL`), e.g. from `sf org login web` + `sf org auth show-sfdx-auth-url`. |
 | `jwt` | Server-to-server jobs using a pre-authorized Connected App and RSA key. |
+| `sf_cli` | Workstations with the Salesforce CLI logged in: `ATTACH 'salesforce://<alias>'` asks `sf` for the credentials (macOS/Linux). |
 
 `client_secret` is optional (since v0.22.1) for public connected apps that
 issue refresh tokens without a secret, such as the Salesforce CLI app: log in

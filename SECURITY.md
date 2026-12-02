@@ -50,6 +50,14 @@ which embeds a refresh token), and the derived `access_token`.
    so a Keychain-only root (e.g. a corporate proxy) needs a bundle passed via
    `SSL_CERT_FILE` (see docs/INSTALL.md). This selects *which* trust anchors to
    verify against — it is **not** a bypass; verification remains on regardless.
+6. **One local process and no shell.** The only process the extension starts is
+   the Salesforce CLI, for `auth_source 'sf_cli'`, once per `ATTACH`
+   (`src/salesforce_process.cpp`). It runs with a fixed argument list and no
+   shell. The org name is checked against a strict allowlist. stdin and
+   stderr are `/dev/null`. It is refused when `enable_external_access` is
+   false. The CLI's output carries the auth URL, so it is read into memory
+   only and never included in errors; failures report only the exit code and
+   the CLI's JSON error name/message.
 
 ## Credential hygiene for users
 
@@ -58,6 +66,9 @@ which embeds a refresh token), and the derived `access_token`.
 - Pass `client_secret` / `refresh_token` via `ATTACH` options from a secrets
   manager or environment indirection — avoid committing them to SQL scripts,
   notebooks, or version control.
+- On a workstation where the Salesforce CLI is already logged in, prefer
+  `auth_source 'sf_cli'`: the refresh token stays out of SQL text and
+  environment variables, and the extension holds it in memory only.
 - Rotate / revoke the refresh token if it may have been exposed.
 
 ## Community publication gate
