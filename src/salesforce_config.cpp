@@ -233,11 +233,12 @@ static ProcessResult RunSfCli(ClientContext &context, const string &org) {
 // the URL, so it is never included in an error: only the exit code and the
 // CLI's JSON error name/message are.
 static string SfCliAuthUrl(ClientContext &context, const string &org) {
+	// Fail closed: a setting that can't be read counts as false.
 	Value access;
-	if (context.TryGetCurrentSetting("enable_external_access", access) && !access.IsNull() &&
+	if (!context.TryGetCurrentSetting("enable_external_access", access) || access.IsNull() ||
 	    !access.GetValue<bool>()) {
-		throw PermissionException("salesforce ATTACH (sf_cli): running the Salesforce CLI is disabled because "
-		                          "enable_external_access is false.");
+		throw PermissionException("salesforce ATTACH (sf_cli): running the Salesforce CLI is disabled unless "
+		                          "enable_external_access is true.");
 	}
 	ValidateSfCliOrg(org);
 

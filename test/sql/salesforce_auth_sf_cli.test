@@ -122,4 +122,4 @@ SET enable_external_access = false;
 statement error
 ATTACH 'salesforce://my-alias' AS sf (TYPE salesforce, auth_source 'sf_cli');
 ----
-disabled because enable_external_access is false
+disabled unless enable_external_access is true
