@@ -39,6 +39,12 @@ ProcessResult RunProcess(const vector<string> &argv, int timeout_seconds, size_t
 	D_ASSERT(!argv.empty());
 	const string &prog = argv[0];
 
+	vector<char *> cargv;
+	for (const auto &a : argv) {
+		cargv.push_back(const_cast<char *>(a.c_str()));
+	}
+	cargv.push_back(nullptr);
+
 	// Close-on-exec on both ends (dup2 below clears it on the child's stdout copy).
 	// pipe2 sets it atomically, so a process spawned by another thread can't
 	// inherit the write end and delay EOF; macOS has no pipe2. Other fds rely on
@@ -52,33 +58,54 @@ ProcessResult RunProcess(const vector<string> &argv, int timeout_seconds, size_t
 	if (prc != 0) {
 		throw IOException("salesforce: could not create a pipe to run '%s' (%s).", prog, strerror(errno));
 	}
+	// Each setup step runs only if all before it succeeded; the first error
+	// number lands in rc and takes the spawn-failure path below.
+	int rc = 0;
 #ifndef __linux__
-	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) == -1 || fcntl(fds[1], F_SETFD, FD_CLOEXEC) == -1) {
+		rc = errno;
+	}
 #endif
 
 	posix_spawn_file_actions_t actions;
-	posix_spawn_file_actions_init(&actions);
-	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-	posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
-	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-
 	posix_spawnattr_t attr;
-	posix_spawnattr_init(&attr);
-	// Own process group, so a timeout kills the child and anything it started.
-	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
-	posix_spawnattr_setpgroup(&attr, 0);
-
-	vector<char *> cargv;
-	for (const auto &a : argv) {
-		cargv.push_back(const_cast<char *>(a.c_str()));
+	bool have_actions = false;
+	bool have_attr = false;
+	if (rc == 0) {
+		rc = posix_spawn_file_actions_init(&actions);
+		have_actions = rc == 0;
 	}
-	cargv.push_back(nullptr);
+	if (rc == 0) {
+		rc = posix_spawnattr_init(&attr);
+		have_attr = rc == 0;
+	}
+	if (rc == 0) {
+		rc = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	}
+	if (rc == 0) {
+		rc = posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+	}
+	if (rc == 0) {
+		rc = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	}
+	// Own process group, so a timeout kills the child and anything it started.
+	if (rc == 0) {
+		rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+	}
+	if (rc == 0) {
+		rc = posix_spawnattr_setpgroup(&attr, 0);
+	}
 
-	pid_t pid;
-	int rc = posix_spawnp(&pid, prog.c_str(), &actions, &attr, cargv.data(), environ);
-	posix_spawn_file_actions_destroy(&actions);
-	posix_spawnattr_destroy(&attr);
+	pid_t pid = -1;
+	if (rc == 0) {
+		rc = posix_spawnp(&pid, prog.c_str(), &actions, &attr, cargv.data(), environ);
+	}
+	if (have_actions) {
+		posix_spawn_file_actions_destroy(&actions);
+	}
+	if (have_attr) {
+		posix_spawnattr_destroy(&attr);
+	}
 	close(fds[1]);
 	if (rc != 0) {
 		close(fds[0]);
