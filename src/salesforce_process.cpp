@@ -189,6 +189,8 @@ ProcessResult RunProcess(const vector<string> &argv, int timeout_seconds, size_t
 		if (result.exit_code == 127 && result.stdout_data.empty()) {
 			throw IOException("salesforce: '%s' or a program it needs (such as node) was not found on PATH.", prog);
 		}
+	} else if (WIFSIGNALED(status)) {
+		throw IOException("salesforce: '%s' was terminated by signal %d.", prog, WTERMSIG(status));
 	}
 	return result;
 }
