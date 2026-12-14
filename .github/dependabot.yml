@@ -1,5 +1,8 @@
 version: 2
 updates:
+  # Submodules (duckdb, extension-ci-tools) are version-locked on purpose and
+  # bumped together with the supported DuckDB baseline, so they are not
+  # tracked here.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -8,24 +11,6 @@ updates:
       time: "08:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "github-actions"
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-
-  - package-ecosystem: "gitsubmodule"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "08:30"
-      timezone: "America/Sao_Paulo"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
-      - "submodules"
     commit-message:
       prefix: "chore"
       include: "scope"
