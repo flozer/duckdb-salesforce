@@ -181,7 +181,7 @@ consulta, em vez de um catálogo inteiro, use `salesforce_scan()` (seção 11.2)
 
 Por padrão, o `ATTACH` lê as credenciais das próprias opções do comando
 (como nos exemplos acima). A opção `auth_source` permite escolher de onde
-elas vêm, o que é útil para não deixar segredos no texto SQL. Os quatro
+elas vêm, o que é útil para não deixar segredos no texto SQL. Os cinco
 modos são:
 
 - **`'options'`** (padrão) — credenciais nas opções do `ATTACH`:
@@ -194,6 +194,12 @@ modos são:
 - **`'sfdx_url'`** — credenciais na variável `SF_SFDX_AUTH_URL`, no formato
   `force://<clientId>:<clientSecret>:<refreshToken>@<host-da-instancia>` (o
   `clientSecret` pode ser vazio).
+- **`'sf_cli'`** — credenciais vindas da CLI do Salesforce. O trecho do
+  caminho depois de `salesforce://` é o alias ou o username da org na CLI; a
+  cada `ATTACH`, a extensão executa `sf org auth show-sfdx-auth-url` para essa
+  org e mantém o resultado apenas em memória. Exige `sf` no `PATH` e uma org
+  autorizada com `sf org login web`; por enquanto, apenas macOS e Linux. Veja o
+  manual de funções para os requisitos completos.
 - **`'jwt'`** — fluxo **OAuth 2.0 JWT bearer**, ideal para uso
   headless/CI/pipeline. **Sem refresh token**: a extensão assina um JWT
   curto (RS256) e o troca por um access token mantido em memória; diante de
@@ -205,8 +211,8 @@ modos são:
   é opcional (padrão `https://login.salesforce.com`; use
   `https://test.salesforce.com` para sandbox).
 
-`api_version` funciona em todos os modos. Com `'env'`, `'sfdx_url'` ou
-`'jwt'`, você **não** precisa informar as opções de credencial no `ATTACH`
+`api_version` funciona em todos os modos. Com `'env'`, `'sfdx_url'`, `'jwt'`
+ou `'sf_cli'`, você **não** precisa informar as opções de credencial no `ATTACH`
 — a fonte escolhida vence.
 
 > **Pré-requisito do modo `'jwt'`:** o Connected App deve estar
@@ -239,6 +245,14 @@ duckdb
 
 ```sql
 ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'sfdx_url');
+```
+
+Ou deixe a extensão consultar a CLI do Salesforce diretamente, o que mantém o
+refresh token fora do ambiente (use o seu alias da CLI; `sf org list` mostra
+os aliases):
+
+```sql
+ATTACH 'salesforce://my-dev-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
 ```
 
 Para o modo `'jwt'`, exporte o caminho da chave em `SF_JWT_KEY_FILE` e então

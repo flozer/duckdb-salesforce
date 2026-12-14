@@ -45,6 +45,7 @@ secret via `SF_SFDX_AUTH_URL`; this smoke uses the refresh-token flow.)
 | `SF_LIVE_REFRESH_TOKEN` | yes | OAuth refresh token for the org |
 | `SF_LIVE_LOGIN_URL` | no | `https://login.salesforce.com` (default / Dev/scratch) or `https://test.salesforce.com` (sandbox) |
 | `SF_SFDX_AUTH_URL` | no | Public connected app (no secret): output of `sf org auth show-sfdx-auth-url`. Runs only `salesforce_sfdx_live.test` |
+| `SF_CLI_TEST_ORG` | no | Alias or username of an org the local `sf` CLI is logged in to (`sf org login web`). Not a secret. Runs only `salesforce_sf_cli_live.test` |
 
 PowerShell:
 
@@ -70,7 +71,8 @@ To clear them afterwards: `Remove-Item Env:SF_LIVE_*` (PowerShell) /
 ## 3. Run the gated live tests
 
 The `*_live.test` files are skipped unless the three required env vars are set
-(`salesforce_sfdx_live.test` needs only `SF_SFDX_AUTH_URL`).
+(`salesforce_sfdx_live.test` needs only `SF_SFDX_AUTH_URL`;
+`salesforce_sf_cli_live.test` needs only `SF_CLI_TEST_ORG` and the `sf` CLI on PATH).
 They currently ATTACH with the **default** login host (`login.salesforce.com`);
 for a sandbox that needs `test.salesforce.com`, use the ad-hoc run in §4 instead
 (or run these against a Dev/scratch org).
@@ -81,6 +83,7 @@ build/release/test/unittest "test/sql/salesforce_describe_live.test"
 build/release/test/unittest "test/sql/salesforce_query_live.test"
 build/release/test/unittest "test/sql/salesforce_scan_live.test"
 build/release/test/unittest "test/sql/salesforce_sfdx_live.test"   # needs SF_SFDX_AUTH_URL
+build/release/test/unittest "test/sql/salesforce_sf_cli_live.test" # needs SF_CLI_TEST_ORG
 ```
 
 Expected: each prints `All tests passed` (or `Skipped` if env not set — which
