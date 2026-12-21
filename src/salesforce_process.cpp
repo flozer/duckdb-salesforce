@@ -5,10 +5,10 @@
 //  - stdin is /dev/null, so the child can never block waiting for input;
 //  - the captured stdout may contain credentials and NEVER appears in an error.
 
-#include "salesforce_process.hpp"
-
-#include "duckdb/common/exception.hpp"
-
+// The POSIX system headers must come before any DuckDB header: on macOS,
+// DuckDB v2.0's duckdb/common/helper.hpp redefines __restrict as __restrict__,
+// which turns the SDK's <spawn.h> prototypes (char *const __argv[__restrict])
+// into invalid C++ if <spawn.h> is parsed afterwards.
 #ifndef _WIN32
 #include <cerrno>
 #include <chrono>
@@ -23,6 +23,10 @@
 
 extern char **environ;
 #endif
+
+#include "salesforce_process.hpp"
+
+#include "duckdb/common/exception.hpp"
 
 namespace duckdb {
 
