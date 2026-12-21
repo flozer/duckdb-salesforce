@@ -108,7 +108,7 @@ Parameters:
 | Parameter | Required | Default | Meaning |
 |---|---|---|---|
 | `TYPE salesforce` | yes | — | Selects this storage extension |
-| `auth_source` | no | `'options'` | Where credentials come from: `'options'`, `'env'`, `'sfdx_url'`, or `'jwt'` |
+| `auth_source` | no | `'options'` | Where credentials come from: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'`, or `'sf_cli'` |
 | `client_id` | with `'options'` / `'jwt'` | — | Connected App consumer key (the JWT issuer for `'jwt'`) |
 | `client_secret` | no | — | Connected App consumer secret (omit for public connected apps without a secret) |
 | `refresh_token` | with `'options'` | — | OAuth refresh token for the read user |
@@ -154,6 +154,36 @@ described above.
   ```sql
   ATTACH 'salesforce://production' AS sf (TYPE salesforce, auth_source 'sfdx_url');
   ```
+
+- **`'sf_cli'`**: credentials come from the Salesforce CLI (`sf`). The part of
+  the path after `salesforce://` is the CLI org alias or username. On each
+  `ATTACH` the extension runs
+  `sf org auth show-sfdx-auth-url --target-org <org> --json` (no shell), reads
+  the auth URL from its output in memory, and continues exactly as with
+  `'sfdx_url'`. Nothing is written to disk or to the environment, and token
+  refreshes reuse the in-memory refresh token without running the CLI again.
+
+  ```sql
+  ATTACH 'salesforce://my-dev-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
+  ```
+
+  Requirements and limits:
+
+  - `sf` must be on the `PATH` of the process running DuckDB. An IDE,
+    scheduler, or desktop app may have a shorter `PATH` than your terminal.
+  - The org must be authorized with a web login (`sf org login web`); the CLI
+    shows auth URLs only for those. For JWT, use `auth_source 'jwt'`.
+  - The org name may contain only letters, digits, `.`, `_`, `@`, and `-`, and
+    must not start with `-`.
+  - The CLI's default org is not used: name the org explicitly.
+    `sf config get target-org` shows the default org's alias.
+  - Refused when `enable_external_access` is `false`, because it starts a local
+    process.
+  - `login_url` is ignored: the CLI's login records the org's host.
+  - macOS and Linux only for now; on Windows `ATTACH` fails with
+    "not supported on Windows yet".
+  - Each `ATTACH` waits for the CLI to start (typically a few seconds) and
+    gives up after 30 seconds.
 
 - **`'jwt'`**: the OAuth 2.0 JWT bearer flow, for headless / CI / pipeline use.
   Instead of a refresh token, the extension RS256-signs a short-lived JWT
@@ -201,8 +231,9 @@ described above.
   certificate ("Use digital signatures") JWT setup. The token exchange fails
   otherwise.
 
-The `api_version` option works in all four modes. With `'env'`, `'sfdx_url'`,
-and `'jwt'` you do not pass the refresh-token credential options at all.
+The `api_version` option works in all five modes. With `'env'`, `'sfdx_url'`,
+`'jwt'`, and `'sf_cli'` you do not pass the refresh-token credential options at
+all.
 
 #### Security and error messages
 

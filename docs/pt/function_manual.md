@@ -112,7 +112,7 @@ Parâmetros do `ATTACH`:
 | Parâmetro | Obrigatório | Padrão | Significado |
 |---|---|---|---|
 | `TYPE salesforce` | sim | — | Seleciona esta extensão de armazenamento |
-| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais: `'options'`, `'env'`, `'sfdx_url'` ou `'jwt'` |
+| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'` ou `'sf_cli'` |
 | `client_id` | com `'options'` / `'jwt'` | — | Consumer key do Connected App (o *issuer* do JWT em `'jwt'`) |
 | `client_secret` | não | — | Consumer secret do Connected App (omita em connected apps públicos, sem secret) |
 | `refresh_token` | com `'options'` | — | Refresh token OAuth do usuário de leitura |
@@ -151,6 +151,37 @@ Ela aceita quatro valores:
   formato `force://<clientId>:<clientSecret>:<refreshToken>@<host-da-instancia>`
   (o `clientSecret` pode ser vazio). As opções de credencial do `ATTACH`
   também não são necessárias neste modo.
+- **`'sf_cli'`** — as credenciais vêm da CLI do Salesforce (`sf`). O trecho
+  do caminho depois de `salesforce://` é o alias ou o username da org na CLI.
+  A cada `ATTACH`, a extensão executa
+  `sf org auth show-sfdx-auth-url --target-org <org> --json` (sem shell), lê a
+  URL de autenticação da saída em memória e segue exatamente como em
+  `'sfdx_url'`. Nada é gravado em disco nem no ambiente, e as renovações de
+  token reutilizam o refresh token em memória, sem executar a CLI de novo.
+
+  ```sql
+  ATTACH 'salesforce://my-dev-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
+  ```
+
+  Requisitos e limites:
+
+  - `sf` precisa estar no `PATH` do processo que executa o DuckDB. Uma IDE, um
+    agendador ou um aplicativo de desktop pode ter um `PATH` mais curto que o
+    do seu terminal.
+  - A org precisa ter sido autorizada com login web (`sf org login web`); a CLI
+    só mostra URLs de autenticação nesse caso. Para JWT, use
+    `auth_source 'jwt'`.
+  - O nome da org pode conter apenas letras, dígitos, `.`, `_`, `@` e `-`, e
+    não pode começar com `-`.
+  - A org padrão da CLI não é usada: informe a org explicitamente.
+    `sf config get target-org` mostra o alias da org padrão.
+  - Recusado quando `enable_external_access` é `false`, porque inicia um
+    processo local.
+  - `login_url` é ignorado: o login da CLI já registra o host da org.
+  - Por enquanto, apenas macOS e Linux; no Windows o `ATTACH` falha com
+    "not supported on Windows yet".
+  - Cada `ATTACH` espera a CLI iniciar (normalmente alguns segundos) e desiste
+    após 30 segundos.
 - **`'jwt'`** — fluxo **OAuth 2.0 JWT bearer**, pensado para uso
   headless/CI/pipeline. A extensão assina via **RS256** um JWT curto
   (`iss` = `client_id`, `sub` = `username`, `aud` = `login_url`,
@@ -179,8 +210,8 @@ Ela aceita quatro valores:
   digital / *"Use digital signatures"* do JWT). Sem essa pré-autorização, a
   troca falha.
 
-`api_version` funciona em **todos** os modos. Com `'env'`, `'sfdx_url'` ou
-`'jwt'`, as opções de credencial do `ATTACH` não precisam ser informadas —
+`api_version` funciona em **todos** os modos. Com `'env'`, `'sfdx_url'`,
+`'jwt'` ou `'sf_cli'`, as opções de credencial do `ATTACH` não precisam ser informadas —
 a fonte escolhida vence.
 
 Exemplos com `'env'` e `'sfdx_url'`:

@@ -1,0 +1,29 @@
+# name: test/sql/salesforce_sf_cli_live.test
+# description: GATED manual test - auth_source 'sf_cli' runs the real Salesforce
+#              CLI. Skipped in normal CI (requires SF_CLI_TEST_ORG). Never set it
+#              in CI.
+# group: [salesforce]
+
+require salesforce
+
+require-env SF_CLI_TEST_ORG
+
+# SF_CLI_TEST_ORG is an alias or username the local `sf` CLI is logged in to
+# with a web login (sf org login web). Only the name is in the environment; the
+# credentials stay in the CLI's own store.
+statement ok
+ATTACH 'salesforce://${SF_CLI_TEST_ORG}' AS sf (TYPE salesforce, auth_source 'sf_cli');
+
+query I
+SELECT COUNT(*) >= 0 FROM (SELECT Id, Name FROM sf.Account LIMIT 5);
+----
+true
+
+statement ok
+DETACH sf;
+
+# A name the CLI does not know fails with the CLI's own error.
+statement error
+ATTACH 'salesforce://no-such-alias-for-sf-cli-live-test' AS sf (TYPE salesforce, auth_source 'sf_cli');
+----
+NamedOrgNotFoundError

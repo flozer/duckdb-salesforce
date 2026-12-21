@@ -274,7 +274,7 @@ ATTACH 'salesforce://my-org' AS sf (
 
 `salesforce_config.cpp` parses these into `SalesforceConfig` (the analog of `FirebirdConnectionInfo::Parse`). It stores **OAuth token state + instance URL** instead of a database file path.
 
-Since v0.9.0 the `auth_source` option selects where credentials come from: `options` (default, inline as above), `env` (`SF_CLIENT_ID`, `SF_REFRESH_TOKEN`, optional `SF_CLIENT_SECRET`/`SF_LOGIN_URL`), `sfdx_url` (`SF_SFDX_AUTH_URL`, the Salesforce CLI `force://<id>:<secret>:<refresh_token>@<host>` format), and `jwt` (§4.5). The token flow is the same for the first three; see the usage guide for details.
+Since v0.9.0 the `auth_source` option selects where credentials come from: `options` (default, inline as above), `env` (`SF_CLIENT_ID`, `SF_REFRESH_TOKEN`, optional `SF_CLIENT_SECRET`/`SF_LOGIN_URL`), `sfdx_url` (`SF_SFDX_AUTH_URL`, the Salesforce CLI `force://<id>:<secret>:<refresh_token>@<host>` format), `jwt` (§4.5), and `sf_cli` (runs `sf org auth show-sfdx-auth-url --target-org <org> --json` via `RunProcess` in `salesforce_process.cpp`, then parses the URL as `sfdx_url` does). The token flow is the same for all but `jwt`; see the usage guide for details.
 
 ### 4.2 Token exchange (refresh-token flow)
 

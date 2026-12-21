@@ -501,6 +501,12 @@ static void LoadInternal(ExtensionLoader &loader) {
 	                          "TEST ONLY. Override environment-variable lookup for auth_source "
 	                          "env/sfdx_url ('NAME=value;...'). Empty uses the real OS environment.",
 	                          LogicalType::VARCHAR, Value(""));
+	// TEST ONLY (auth_source 'sf_cli'). Used as the Salesforce CLI's JSON output
+	// instead of running `sf`; the exit code is taken from its "status" field.
+	config.AddExtensionOption("sf_mock_sf_cli_output",
+	                          "TEST ONLY. Canned Salesforce CLI JSON output for auth_source sf_cli. Empty runs "
+	                          "the real CLI.",
+	                          LogicalType::VARCHAR, Value(""));
 
 	// Mocked GET /queryAll (#v0.9 §1) — distinct from /query so tests prove the
 	// endpoint actually changes under sf_query_mode='queryAll'.
