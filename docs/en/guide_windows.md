@@ -129,7 +129,9 @@ TLS (validated against the system ROOT store) and keeps it in memory for the
 session. `client_secret` can be omitted for public connected apps (since
 v0.22.1); env vars (`auth_source 'env'`), an SFDX auth URL
 (`auth_source 'sfdx_url'`), and JWT bearer (`auth_source 'jwt'`) are also
-supported — see [CONNECTED_APP.md](../CONNECTED_APP.md).
+supported — see [CONNECTED_APP.md](../CONNECTED_APP.md). `auth_source 'sf_cli'`
+(Salesforce CLI login, v0.24.0) is macOS/Linux only for now; on Windows use
+`sf org auth show-sfdx-auth-url` with `auth_source 'sfdx_url'`.
 
 ## Troubleshooting
 

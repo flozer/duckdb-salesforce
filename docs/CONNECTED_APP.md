@@ -42,6 +42,14 @@ refresh token — treat it as a secret) and attach with:
 ATTACH 'salesforce://my-org' AS sf (TYPE salesforce, auth_source 'sfdx_url');
 ```
 
+On macOS and Linux (since v0.24.0) you can skip the export:
+`auth_source 'sf_cli'` runs the CLI command itself on each `ATTACH` and keeps
+the URL in memory only:
+
+```sql
+ATTACH 'salesforce://my-org' AS sf (TYPE salesforce, auth_source 'sf_cli');
+```
+
 The rest of this guide covers creating your own Connected App.
 
 ## 1. Create the Connected App

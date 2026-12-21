@@ -121,10 +121,10 @@ maintainer's working notes, not here):
    `salesforce_aggregate()` remains the explicit opt-in; `MIN`/`MAX` (v0.17.0)
    are exact and stay pushed. Evidence:
    `docs/smoke/aggregate-precision-v0.17.1.md`.
-4. **Salesforce CLI credential source: proposed, in review.** Reading
-   credentials directly from an existing Salesforce CLI login is under
-   discussion in issue #99. It is not shipped; today the supported CLI path is
-   `sf org auth show-sfdx-auth-url` with `auth_source 'sfdx_url'`.
+4. **Salesforce CLI credential source: shipped in `v0.24.0`.**
+   `auth_source 'sf_cli'` reads credentials from an existing Salesforce CLI web
+   login (issue #99, PR #103). macOS and Linux only for now; Windows support is
+   a possible follow-up.
 
 ## Delivered release candidates (historical)
 

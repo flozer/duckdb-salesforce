@@ -12,6 +12,19 @@ project does not yet follow strict Semantic Versioning (see
 release that was purely a provenance/version-metadata fix, not a semver patch
 in the strict sense).
 
+## [v0.24.0](docs/RELEASE_NOTES_v0.24.0.md) — 2026-12-21
+
+- **New credential source `auth_source 'sf_cli'`** (PR #103, closes #99;
+  contributed by @connordouglashanna): `ATTACH 'salesforce://<org>' AS sf
+  (TYPE salesforce, auth_source 'sf_cli')` reads credentials from an existing
+  Salesforce CLI web login (`sf org auth show-sfdx-auth-url`), in memory only.
+  macOS and Linux only for now; refused when `enable_external_access` is off.
+- macOS + DuckDB v2.0.x build fix for the new process runner (POSIX headers
+  before DuckDB headers).
+- `salesforce_scan` self-description names the real `filter` parameter.
+- Offline tests fail, not skip, on errors containing "HTTP" (#98, PR #102).
+- Supported matrix unchanged: **{v1.5.6, v2.0.0, v2.0.1}**; 28 functions.
+
 ## [v0.23.1](docs/RELEASE_NOTES_v0.23.1.md) — 2026-11-29
 
 - **macOS live TLS validated** (PR #100): it works with no setup, because the

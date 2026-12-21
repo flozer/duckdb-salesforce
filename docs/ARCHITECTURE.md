@@ -723,6 +723,7 @@ Unlike Firebird's empty dependency list, this declares real deps:
 | **v0.22.1** | Public connected apps | `client_secret` optional on every refresh-token path (empty value omitted from the token request); base64 decoder UB fix. |
 | **v0.23.0** (not tagged; ships in v0.23.1) | Report Bridge token map | Fixture-backed builtin token map: Contact `ADDRESS2_CITY/STATE/COUNTRY/COUNTRY_CODE` to `Mailing*`, Contact `PHONE1/2/3` to `Phone/Fax/MobilePhone`, User `CELL` to `MobilePhone`; still Describe-validated. |
 | **v0.23.1** | macOS TLS validated | Live TLS on macOS works with no setup (system bundle `/etc/ssl/cert.pem`); `SSL_CERT_FILE` only for Keychain-only / corporate-proxy roots; corrected TLS failure hint. |
+| **v0.24.0** | Salesforce CLI credentials | `auth_source 'sf_cli'` runs `sf org auth show-sfdx-auth-url` (POSIX `posix_spawn`, no shell) and reuses the `sfdx_url` path in memory; macOS/Linux only (PR #103, contributed). |
 
 **Not pursued:** the original plan's later milestones — a GraphQL pushdown
 path (Appendix A) and "Vault Mode" persisted/offline materialization

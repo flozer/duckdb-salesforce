@@ -2,7 +2,7 @@
 
 ## Status & scope
 
-`duckdb-salesforce` is at **v0.23.1 (own-repo) — read-only, feature-complete
+`duckdb-salesforce` is at **v0.24.0 (own-repo) — read-only, feature-complete
 for local use.** It is published in `duckdb/community-extensions` (added via
 [#2037](https://github.com/duckdb/community-extensions/pull/2037)); the
 community catalog currently serves **v0.23.1**, updated via

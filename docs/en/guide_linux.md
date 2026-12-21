@@ -129,8 +129,9 @@ SELECT Id, Name FROM sf.Account LIMIT 10;
 The extension exchanges the refresh token for a short-lived access token over
 TLS and keeps it in memory for the session. `client_secret` can be omitted for
 public connected apps (since v0.22.1); env vars (`auth_source 'env'`), an SFDX
-auth URL (`auth_source 'sfdx_url'`), and JWT bearer (`auth_source 'jwt'`) are
-also supported — see [CONNECTED_APP.md](../CONNECTED_APP.md).
+auth URL (`auth_source 'sfdx_url'`), an existing Salesforce CLI login
+(`auth_source 'sf_cli'`, since v0.24.0), and JWT bearer (`auth_source 'jwt'`)
+are also supported — see [CONNECTED_APP.md](../CONNECTED_APP.md).
 
 ## Troubleshooting
 
