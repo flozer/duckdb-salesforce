@@ -97,11 +97,11 @@ a real `sf` process; that path is covered only by the gated live test.
 ### Official CI run record
 
 `MainDistributionPipeline.yml` run
+[50816118085](https://github.com/flozer/duckdb-salesforce/actions/runs/50816118085)
+on `main` at `cb17a5c` (the release commit) completed successfully: **9/9
+platform jobs passed**. The PR #103 validation run
 [50807518744](https://github.com/flozer/duckdb-salesforce/actions/runs/50807518744)
-on `validate/pr-103` at `dcff6d7` (PR #103 plus the macOS fix, merged onto
-`main`; same source tree as the release, which differs only in the downloads
-badge and the release docs) completed successfully: **9/9 platform jobs
-passed**.
+on `validate/pr-103` at `dcff6d7` was also 9/9.
 
 | Platform | DuckDB v1.5.6 | DuckDB v2.0.0 | DuckDB v2.0.1 |
 |---|---:|---:|---:|
