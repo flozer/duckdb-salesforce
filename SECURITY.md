@@ -5,8 +5,8 @@
 `duckdb-salesforce` is at **v0.24.0 (own-repo) — read-only, feature-complete
 for local use.** It is published in `duckdb/community-extensions` (added via
 [#2037](https://github.com/duckdb/community-extensions/pull/2037)); the
-community catalog currently serves **v0.23.1**, updated via
-[#3836](https://github.com/duckdb/community-extensions/pull/3836) (full update
+community catalog currently serves **v0.24.0**, updated via
+[#4041](https://github.com/duckdb/community-extensions/pull/4041) (full update
 lineage in `README.md`; see `docs/community/description.yml` and the
 "Community publication gate" section below). Live validation is **manual-only** and must be run only against an org
 the maintainer is **authorized to use**; automated CI must never contact
@@ -78,7 +78,7 @@ Per `docs/ARCHITECTURE.md` Appendix C.5, **no** push, PR, tag, or release to
 multi-test evidence. This gate has applied to every community publication to
 date (from [#2037](https://github.com/duckdb/community-extensions/pull/2037)
 through the current
-[#3836](https://github.com/duckdb/community-extensions/pull/3836); full lineage
+[#4041](https://github.com/duckdb/community-extensions/pull/4041); full lineage
 in `README.md`) and continues to apply to any future community update — the community catalog
 version is bumped only as its own explicit, separate step, never
 automatically alongside an own-repo release. The default flow stays in

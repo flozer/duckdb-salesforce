@@ -1,6 +1,6 @@
 # duckdb-salesforce Roadmap
 
-Status: post-`v0.23.1` roadmap. The own-repo line supports DuckDB v1.5.6, v2.0.0, and v2.0.1 from one source tree (v2.0.1 added 2026-11-23; v1.5.4/v1.5.5 dropped 2026-11-12). The DuckDB community catalog serves `v0.23.1` (merged via `duckdb/community-extensions#3836` on 2026-12-01; the registry publishes per DuckDB release slot, and older slots update on the registry's own cycle); later updates remain subject to the explicit maintainer submission gate. This file records strategic direction after feature maturity, dual-line compatibility, cross-platform CI, public documentation, and community publication.
+Status: post-`v0.23.1` roadmap. The own-repo line supports DuckDB v1.5.6, v2.0.0, and v2.0.1 from one source tree (v2.0.1 added 2026-11-23; v1.5.4/v1.5.5 dropped 2026-11-12). The DuckDB community catalog serves `v0.24.0` (merged via `duckdb/community-extensions#4041` on 2026-12-22; the registry publishes per DuckDB release slot, and older slots update on the registry's own cycle); later updates remain subject to the explicit maintainer submission gate. This file records strategic direction after feature maturity, dual-line compatibility, cross-platform CI, public documentation, and community publication.
 
 The core mission is to provide the best bridge between Salesforce and DuckDB for
 analytics. The extension should expose Salesforce data safely, efficiently, and
@@ -24,7 +24,7 @@ transformations, Parquet export, and analytical workflows.
 
 ## Post-Community Release Discipline
 
-`v0.23.1` is the approved community baseline. Treat it as a product release, not as a development checkpoint. Future community updates require a new tag, aligned descriptor, smoke evidence, and explicit maintainer GO.
+`v0.24.0` is the approved community baseline. Treat it as a product release, not as a development checkpoint. Future community updates require a new tag, aligned descriptor, smoke evidence, and explicit maintainer GO.
 
 - Keep `main` stable and releasable.
 - Do roadmap/planning work in a dedicated planning branch.

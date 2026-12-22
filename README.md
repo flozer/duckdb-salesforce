@@ -10,7 +10,7 @@
     <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
     <a href="https://github.com/flozer/duckdb-salesforce/releases/tag/v0.24.0"><img alt="release v0.24.0" src="https://img.shields.io/badge/release-v0.24.0-blue.svg"></a>
     <a href="https://github.com/flozer/duckdb-salesforce/actions/workflows/MainDistributionPipeline.yml"><img alt="Build + Test Linux Windows macOS" src="https://github.com/flozer/duckdb-salesforce/actions/workflows/MainDistributionPipeline.yml/badge.svg"></a>
-    <a href="https://github.com/duckdb/community-extensions/pull/3836"><img alt="DuckDB community merged" src="https://img.shields.io/badge/DuckDB%20community-v0.23.1%20merged-brightgreen.svg"></a>
+    <a href="https://github.com/duckdb/community-extensions/pull/4041"><img alt="DuckDB community merged" src="https://img.shields.io/badge/DuckDB%20community-v0.24.0%20merged-brightgreen.svg"></a>
     <a href="https://duckdb.org/community_extensions/download_metrics"><img alt="DuckDB Community total downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fflozer%2Fduckdb-salesforce%2Fmain%2F.github%2Fbadges%2Fdownloads.json"></a>
   </p>
   <p>
@@ -38,7 +38,7 @@ exports, lakehouse-style snapshots, and cross-source joins.
 `duckdb-salesforce` is the first Salesforce extension published in the DuckDB
 Community Extensions registry, added via
 [duckdb/community-extensions#2037](https://github.com/duckdb/community-extensions/pull/2037)
-and now serving **`v0.23.1`** (update lineage #2078 → #2850 → #2875 → #2948 → #3015 → #3064 → #3418 → #3743 → #3816 → #3836).
+and now serving **`v0.24.0`** (update lineage #2078 → #2850 → #2875 → #2948 → #3015 → #3064 → #3418 → #3743 → #3816 → #3836 → #4041).
 
 The extension is a bridge, not an ETL platform: Salesforce access, transport,
 authentication, metadata, and safe pushdown live here; joins, aggregations,
@@ -60,7 +60,7 @@ materialization, files, and downstream analytics stay in DuckDB.
   auth URL, or JWT key files; tokens, keys, JWTs, and org data are never logged.
 - **Published in DuckDB Community Extensions** - added through
   [`duckdb/community-extensions#2037`](https://github.com/duckdb/community-extensions/pull/2037),
-  now serving **`v0.23.1`** (lineage #2850 → ... → #3743 → #3816 → #3836); every
+  now serving **`v0.24.0`** (lineage #2850 → ... → #3816 → #3836 → #4041); every
   pinned ref is public-clone validated and CI green.
 
 ## Features
@@ -266,13 +266,13 @@ environment variables, and JWT requirements.
 Own-repo release: **v0.24.0** (dual-line: DuckDB **v1.5.6, v2.0.0, and
 v2.0.1**; v1.5.2-v1.5.5 dropped). Release assets are built against v1.5.6 —
 production 1.5.x environments are unaffected. The community registry
-publishes per DuckDB release slot: the v2.0.1 slot serves v0.23.1 (verified
-2026-12-01), so v2.0.x users can `INSTALL salesforce FROM community`; older
+publishes per DuckDB release slot: the v2.0.1 slot serves v0.24.0 (verified
+2026-12-22), so v2.0.x users can `INSTALL salesforce FROM community`; older
 slots update on the registry's own cycle.
-Community baseline: **v0.23.1**, merged via
-[`duckdb/community-extensions#3836`](https://github.com/duckdb/community-extensions/pull/3836)
-on 2026-12-01 with green community CI and a successful install/load smoke
-(lineage #2850 → #2875 → #2948 → #3015 → #3064 → #3418 → #3743 → #3816 → #3836; updates follow
+Community baseline: **v0.24.0**, merged via
+[`duckdb/community-extensions#4041`](https://github.com/duckdb/community-extensions/pull/4041)
+on 2026-12-22 with green community CI and a successful install/load smoke
+(lineage #2850 → #2875 → #2948 → #3015 → #3064 → #3418 → #3743 → #3816 → #3836 → #4041; updates follow
 the project's explicit-submission gate). Every
 extension function documents itself through `duckdb_functions()`
 (description, example, parameter names), and no-group `COUNT`,
