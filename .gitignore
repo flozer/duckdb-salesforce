@@ -65,6 +65,7 @@ Testing/
 Thumbs.db
 .vscode/
 .idea/
+.cache/
 
 # Local-only agent/PM working files (never versioned)
 AGENTES.MD
