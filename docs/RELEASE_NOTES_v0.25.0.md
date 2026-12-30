@@ -1,11 +1,37 @@
 # duckdb-salesforce v0.25.0
 
-> **Client credentials auth, multi-currency conversion and translated picklist
-> labels.** Minor release. Supported DuckDB set unchanged:
+> **Filter correctness, client credentials auth, multi-currency conversion and
+> translated picklist labels.** Minor release. Supported DuckDB set unchanged:
 > **{v1.5.6, v2.0.0, v2.0.1}**. No new function and no write capability
 > (28 functions, unchanged); two new settings and one new `auth_source`.
+> **Includes v0.24.1**, which was prepared but never tagged; its full notes
+> are in [`RELEASE_NOTES_v0.24.1.md`](RELEASE_NOTES_v0.24.1.md).
 
-## What changed
+## Included from v0.24.1 (correctness)
+
+Comparisons whose SOQL meaning differs from SQL are no longer trusted as
+exact, so a query can no longer return rows its `WHERE` rejects:
+
+| Predicate | SOQL behavior | Now |
+|---|---|---|
+| Text `=` (`Name = 'Acme'`) | Case-insensitive: also matches `ACME` | Pushed as a superset; DuckDB re-applies it |
+| Text `<>` | Case-insensitive: would drop `ACME` for `<> 'Acme'` | Not pushed |
+| Text `<`, `<=`, `>`, `>=`, `BETWEEN` | Ordered by the org collation | Not pushed |
+| `<>` on a nillable field | Also returns NULLs | Pushed as a superset; DuckDB re-applies it |
+| Datetime bound with fractional seconds | Literals carry whole seconds | Widened outward; DuckDB re-applies it |
+| Range comparison on a boolean | No range semantics | Not pushed |
+
+Id/reference, numeric, date and whole-second datetime comparisons are
+unchanged. A query with such a residual filter no longer uses the transparent
+`COUNT`/`MIN`/`MAX` pushdown (`COUNT(*) ... WHERE StageName = 'X'` now pages
+the matching rows); `salesforce_aggregate()` keeps the count on the server
+when a case-insensitive match is acceptable.
+
+Pagination: a page with `done: false` and no `nextRecordsUrl` is an error
+(it used to end the result silently), and a cursor that is not a
+`/services/data/` path on the connected instance is refused.
+
+## New in v0.25.0
 
 ### `auth_source 'client_credentials'`
 
@@ -82,12 +108,13 @@ reading the current code:
 ## Packaging notes
 
 - Release assets are built against **DuckDB v1.5.6**, unchanged.
-- Published v0.24.1 and earlier tags and releases remain untouched.
+- v0.24.1 has no tag or GitHub Release; v0.24.0 and earlier remain untouched.
 
 ## Why v0.25.0 (minor)
 
-New user-visible options (`auth_source 'client_credentials'`, two settings).
-Defaults keep the v0.24.1 behavior.
+New user-visible options (`auth_source 'client_credentials'`, two settings),
+plus the v0.24.1 correctness changes, which change results only for queries
+that were wrong before. The new settings default to off.
 
 ## Validation
 

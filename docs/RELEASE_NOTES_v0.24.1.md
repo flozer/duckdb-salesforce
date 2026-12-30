@@ -1,5 +1,8 @@
 # duckdb-salesforce v0.24.1
 
+> **Not tagged; ships in [v0.25.0](RELEASE_NOTES_v0.25.0.md).** These notes
+> record the correctness patch and its own validation.
+
 > **Correctness patch: filters whose SOQL meaning differs from SQL are no
 > longer trusted as exact.** Supported DuckDB set unchanged:
 > **{v1.5.6, v2.0.0, v2.0.1}**. No new function, no new setting and no write

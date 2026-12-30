@@ -23,8 +23,9 @@ in the strict sense).
   (translated labels).
 - Both settings default to `false`; predicates and MIN/MAX on affected fields
   run in DuckDB, and those scans use REST.
+- Includes the untagged v0.24.1 correctness patch (below).
 
-## [v0.24.1](docs/RELEASE_NOTES_v0.24.1.md) — 2026-12-30
+## [v0.24.1](docs/RELEASE_NOTES_v0.24.1.md) — 2026-12-30 (not tagged; ships in v0.25.0)
 
 - **Correctness:** comparisons whose SOQL meaning differs from SQL are no
   longer trusted as exact. Text `=` is pushed as a superset and re-applied by
