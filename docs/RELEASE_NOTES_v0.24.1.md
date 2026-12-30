@@ -95,7 +95,16 @@ a row a correct query should return.
 
 ### Official CI run record
 
-TBD.
+`MainDistributionPipeline.yml` run
+[52750661726](https://github.com/flozer/duckdb-salesforce/actions/runs/52750661726)
+on `main` at `3d0a48f` (the release commit) completed successfully: **9/9
+platform jobs passed**.
+
+| Platform | DuckDB v1.5.6 | DuckDB v2.0.0 | DuckDB v2.0.1 |
+|---|---:|---:|---:|
+| `linux_amd64` | pass | pass | pass |
+| `windows_amd64` | pass | pass | pass |
+| `osx_arm64` | pass | pass | pass |
 
 ## Gates
 
