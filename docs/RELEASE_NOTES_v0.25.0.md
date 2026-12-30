@@ -107,7 +107,16 @@ client credentials flow is covered offline through the token mock; the SOQL
 
 ### Official CI run record
 
-TBD.
+`MainDistributionPipeline.yml` run
+[52757050806](https://github.com/flozer/duckdb-salesforce/actions/runs/52757050806)
+on `main` at `672bb70` (the release commit) completed successfully: **9/9
+platform jobs passed**.
+
+| Platform | DuckDB v1.5.6 | DuckDB v2.0.0 | DuckDB v2.0.1 |
+|---|---:|---:|---:|
+| `linux_amd64` | pass | pass | pass |
+| `windows_amd64` | pass | pass | pass |
+| `osx_arm64` | pass | pass | pass |
 
 ## Gates
 
