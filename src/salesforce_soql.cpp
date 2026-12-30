@@ -12,6 +12,8 @@
 #include "salesforce_duckdb_compat.hpp"
 
 #include "duckdb/common/exception.hpp"
+#include "duckdb/common/types/interval.hpp"
+#include "duckdb/common/types/timestamp.hpp"
 #include "duckdb/planner/expression.hpp"
 #include "duckdb/planner/expression/bound_between_expression.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
@@ -206,6 +208,32 @@ static void CheckIdLiterals(const vector<SalesforceField> &fields, const string 
 	}
 }
 
+// Free-text field: SOQL compares it case-insensitively and orders it by the org
+// collation, so only a superset `=` is safe to push. Id/reference fields are
+// excluded: their 15/18-char Ids keep the existing exact treatment.
+static bool IsCaseInsensitiveText(const SalesforceField *f) {
+	if (!f || f->duckdb_type.id() != LogicalTypeId::VARCHAR) {
+		return false;
+	}
+	const string t = StringUtil::Lower(f->sf_type);
+	return t != "id" && t != "reference";
+}
+
+// True when `v` is a TIMESTAMP with a sub-second part; `floor_us` gets the value
+// truncated down to the whole second (SOQL datetime literals carry seconds only).
+static bool TimestampFloor(const Value &v, int64_t &floor_us) {
+	if (v.IsNull() || v.type().id() != LogicalTypeId::TIMESTAMP) {
+		return false;
+	}
+	const int64_t us = v.GetValue<timestamp_t>().value;
+	int64_t rem = us % Interval::MICROS_PER_SEC;
+	if (rem < 0) {
+		rem += Interval::MICROS_PER_SEC;
+	}
+	floor_us = us - rem;
+	return rem != 0;
+}
+
 // matches DuckDB semantics exactly (safe to remove from the residual filter set);
 // false when it is a SUPERSET prefilter (IN/LIKE/OR) that MUST stay residual so
 // DuckDB refines the result. Never throws.
@@ -249,11 +277,50 @@ static bool TranslateExpr(const Expression &expr, const vector<SalesforceField> 
 			if (!ComparisonOp(cmp, op)) {
 				return false;
 			}
+			const Value &cv = sf_compat::const_value(*constant);
 			if (cmp == ExpressionType::COMPARE_EQUAL || cmp == ExpressionType::COMPARE_NOTEQUAL) {
-				auto &v = sf_compat::const_value(*constant);
-				CheckIdLiterals(fields, field, {&v});
+				CheckIdLiterals(fields, field, {&cv});
 			}
-			out = field + " " + op + " " + SoqlLiteral(sf_compat::const_value(*constant));
+			const SalesforceField *fld = FieldStructFor(fields, field);
+			const bool is_eq = cmp == ExpressionType::COMPARE_EQUAL;
+			const bool is_ne = cmp == ExpressionType::COMPARE_NOTEQUAL;
+			const bool is_range = !is_eq && !is_ne;
+			if (IsCaseInsensitiveText(fld)) {
+				// SOQL compares text case-insensitively (and orders it by the org
+				// collation). `=` is then a superset of the SQL match -> keep it
+				// residual; `!=` would DROP rows SQL keeps and ranges disagree in
+				// both directions -> never push them.
+				if (!is_eq) {
+					return false;
+				}
+				exact = false;
+			}
+			if (is_range && cv.type().id() == LogicalTypeId::BOOLEAN) {
+				return false; // no range semantics on SOQL booleans
+			}
+			if (is_ne && (!fld || fld->nillable)) {
+				exact = false; // SOQL `!=` also returns NULLs; SQL drops them
+			}
+			int64_t floor_us = 0;
+			if (TimestampFloor(cv, floor_us)) {
+				// SOQL datetime literals carry whole seconds: widen OUTWARD.
+				if (is_ne) {
+					return false;
+				}
+				string lo = SoqlLiteral(Value::TIMESTAMP(timestamp_t(floor_us)));
+				string hi = SoqlLiteral(Value::TIMESTAMP(timestamp_t(floor_us + Interval::MICROS_PER_SEC)));
+				if (is_eq) {
+					out = "(" + field + " >= " + lo + " AND " + field + " <= " + hi + ")";
+				} else if (cmp == ExpressionType::COMPARE_GREATERTHAN ||
+				           cmp == ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
+					out = field + " >= " + lo;
+				} else {
+					out = field + " <= " + hi;
+				}
+				exact = false;
+				return true;
+			}
+			out = field + " " + op + " " + SoqlLiteral(cv);
 			return true;
 		}
 
@@ -310,8 +377,23 @@ static bool TranslateExpr(const Expression &expr, const vector<SalesforceField> 
 				                  hi_op)) {
 					return false;
 				}
+				if (IsCaseInsensitiveText(FieldStructFor(fields, field)) ||
+				    lo_val.type().id() == LogicalTypeId::BOOLEAN) {
+					return false; // text ranges follow the org collation; no boolean ranges
+				}
 				string lo = SoqlLiteral(lo_val);
 				string hi = SoqlLiteral(hi_val);
+				int64_t lo_floor = 0, hi_floor = 0;
+				if (TimestampFloor(lo_val, lo_floor)) {
+					lo_op = ">="; // widen outward to whole seconds (superset)
+					lo = SoqlLiteral(Value::TIMESTAMP(timestamp_t(lo_floor)));
+					exact = false;
+				}
+				if (TimestampFloor(hi_val, hi_floor)) {
+					hi_op = "<=";
+					hi = SoqlLiteral(Value::TIMESTAMP(timestamp_t(hi_floor + Interval::MICROS_PER_SEC)));
+					exact = false;
+				}
 				out = "(" + field + " " + lo_op + " " + lo + " AND " + field + " " + hi_op + " " + hi + ")";
 				return true;
 			}

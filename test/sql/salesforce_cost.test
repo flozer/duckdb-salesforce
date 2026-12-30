@@ -31,7 +31,7 @@ ATTACH 'salesforce://org' AS sf (TYPE salesforce, client_id 'c', client_secret '
 
 # --- pushed predicate: where_pushed set, 1 pushed, 0 residual -----------------
 query I
-SELECT Name FROM sf.Account WHERE Name = 'Acme';
+SELECT Name FROM sf.Account WHERE Id = '001000000000001AAA';
 ----
 RestRow
 
@@ -47,7 +47,7 @@ true
 
 # soql is the user's own query text (no secret) and is exposed
 query I
-SELECT contains(soql, 'FROM Account') AND contains(soql, 'Acme')
+SELECT contains(soql, 'FROM Account') AND contains(soql, '001000000000001AAA')
 FROM salesforce_query_cost();
 ----
 true

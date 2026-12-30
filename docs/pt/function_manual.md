@@ -2241,7 +2241,10 @@ linhas são buscadas do que o estritamente necessário.
 Com pushdown para o SOQL:
 
 - **Projeção** — apenas os campos referenciados são requisitados.
-- **Comparações** — `=`, `<>`, `<`, `<=`, `>`, `>=`.
+- **Comparações** — `=`, `<>`, `<`, `<=`, `>`, `>=` em campos numéricos,
+  de data, de data/hora (segundos inteiros), booleanos (só `=`/`<>`) e de
+  Id/referência. `<>` em campo que aceita nulo vai como superconjunto (o
+  `!=` do SOQL também devolve NULLs) e fica residual.
 - **Testes de nulo** — `IS NULL`, `IS NOT NULL`.
 - **`AND`** de predicados elegíveis a pushdown.
 
@@ -2253,12 +2256,23 @@ DuckDB reavalia exatamente):
   mantido residual.
 - **`OR`** — pushdown apenas quando todos os filhos são, eles mesmos,
   seguros; enviado como superconjunto, mantido residual.
+- **`=` em campos de texto** (string, picklist, textarea, email, ...) — o
+  SOQL compara texto sem diferenciar maiúsculas, então `Name = 'Acme'`
+  também traz `ACME` no servidor; o DuckDB reaplica a comparação exata
+  (desde a v0.24.1).
+- **Limites de data/hora com fração de segundo** — literais de data/hora no
+  SOQL só têm segundos inteiros, então o limite é alargado para fora até o
+  segundo inteiro e mantido residual (desde a v0.24.1).
 
 Mantido totalmente residual (sem pushdown):
 
 - Chamadas de função em predicados.
 - `NOT`.
 - Predicados em campos não filtráveis.
+- `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN` em campos de texto (o SOQL compara
+  texto sem diferenciar maiúsculas e ordena pela collation da org),
+  comparações de faixa em booleanos e `<>` contra data/hora com fração de
+  segundo (desde a v0.24.1).
 - Uma cláusula WHERE que excederia 4000 caracteres ao ser renderizada como
   SOQL.
 

@@ -107,7 +107,7 @@ statement ok
 SELECT Id FROM sf.Account WHERE Name = 'x';
 
 query I
-SELECT pushed_filters = 1 AND where_pushed <> '' FROM salesforce_query_cost();
+SELECT where_pushed LIKE '%Name = ''x''%' FROM salesforce_query_cost();
 ----
 true
 

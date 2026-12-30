@@ -2189,7 +2189,10 @@ fetched than strictly necessary.
 Pushed to SOQL:
 
 - **Projection** — only the referenced fields are requested.
-- **Comparisons** — `=`, `<>`, `<`, `<=`, `>`, `>=`.
+- **Comparisons** — `=`, `<>`, `<`, `<=`, `>`, `>=` on numeric, date,
+  datetime (whole seconds), boolean (`=`/`<>` only) and Id/reference
+  fields. `<>` on a nillable field is pushed as a superset (SOQL `!=` also
+  returns NULLs) and kept residual.
 - **Null tests** — `IS NULL`, `IS NOT NULL`.
 - **`AND`** of pushable predicates.
 
@@ -2201,12 +2204,23 @@ re-evaluates exactly):
   residual.
 - **`OR`** — pushed only when all children are themselves safe to push;
   pushed as a superset, kept residual.
+- **`=` on text fields** (string, picklist, textarea, email, ...) — SOQL
+  compares text case-insensitively, so `Name = 'Acme'` also matches
+  `ACME` server-side; DuckDB re-applies the exact comparison (since
+  v0.24.1).
+- **Datetime bounds with fractional seconds** — SOQL datetime literals
+  carry whole seconds, so the bound is widened outward to whole seconds
+  and kept residual (since v0.24.1).
 
 Kept fully residual (not pushed):
 
 - Function calls in predicates.
 - `NOT`.
 - Predicates on non-filterable fields.
+- `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN` on text fields (SOQL compares text
+  case-insensitively and orders it by the org collation), range comparisons
+  on booleans, and `<>` against a fractional-second datetime (since
+  v0.24.1).
 - A WHERE clause that would exceed 4000 characters once rendered as SOQL.
 
 Transparent aggregate pushdown (since v0.17.0, kill-switch

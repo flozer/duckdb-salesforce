@@ -42,14 +42,14 @@ ATTACH 'salesforce://org' AS sf (TYPE salesforce, client_id 'c', client_secret '
 
 # --- COUNT(field) WHERE pushed -> ONE server-side COUNT query ----------------
 query I
-SELECT COUNT(Name) FROM sf.Account WHERE Industry = 'Tech';
+SELECT COUNT(Name) FROM sf.Account WHERE Amount > 100;
 ----
 123
 
 query T
 SELECT soql FROM salesforce_last_soql();
 ----
-SELECT COUNT(Name) a0 FROM Account WHERE Industry = 'Tech'
+SELECT COUNT(Name) a0 FROM Account WHERE Amount > 100.00
 
 query I
 SELECT pages FROM salesforce_last_scan_pages();
@@ -89,14 +89,14 @@ statement ok
 SET sf_mock_count_body = '{"totalSize":2,"done":true,"records":[{"a0":7,"a1":8}]}';
 
 query II
-SELECT COUNT(Name), COUNT(Id) FROM sf.Account WHERE Industry = 'Tech';
+SELECT COUNT(Name), COUNT(Id) FROM sf.Account WHERE Amount > 100;
 ----
 7	8
 
 query T
 SELECT soql FROM salesforce_last_soql();
 ----
-SELECT COUNT(Name) a0, COUNT(Id) a1 FROM Account WHERE Industry = 'Tech'
+SELECT COUNT(Name) a0, COUNT(Id) a1 FROM Account WHERE Amount > 100.00
 
 # --- explain shows the pushed aggregate term --------------------------------
 query I
@@ -217,14 +217,14 @@ statement ok
 SET sf_mock_count_body = '{"totalSize":1,"done":true,"records":[{"a0":9,"a1":"88.5"}]}';
 
 query IT
-SELECT COUNT(Id), MIN(Amount) FROM sf.Account WHERE Industry = 'Tech';
+SELECT COUNT(Id), MIN(Amount) FROM sf.Account WHERE Amount > 100;
 ----
 9	88.50
 
 query T
 SELECT soql FROM salesforce_last_soql();
 ----
-SELECT COUNT(Id) a0, MIN(Amount) a1 FROM Account WHERE Industry = 'Tech'
+SELECT COUNT(Id) a0, MIN(Amount) a1 FROM Account WHERE Amount > 100.00
 
 # --- MIN on a non-sortable datetime stays local -------------------------------
 statement ok
@@ -273,7 +273,7 @@ statement ok
 SET sf_mock_count_status = '500';
 
 statement error
-SELECT COUNT(Name) FROM sf.Account WHERE Industry = 'Tech';
+SELECT COUNT(Name) FROM sf.Account WHERE Amount > 100;
 ----
 
 statement ok
@@ -287,14 +287,14 @@ statement ok
 SET sf_aggregate_pushdown = false;
 
 query I
-SELECT COUNT(Name) FROM sf.Account WHERE Industry = 'Tech';
+SELECT COUNT(Name) FROM sf.Account WHERE Amount > 100;
 ----
 3
 
 query T
 SELECT soql FROM salesforce_last_soql();
 ----
-SELECT Name FROM Account WHERE Industry = 'Tech'
+SELECT Name FROM Account WHERE Amount > 100.00
 
 query I
 SELECT count_pushdown = false FROM salesforce_query_cost();

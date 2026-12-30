@@ -60,14 +60,14 @@ true
 
 # --- COUNT(*) WHERE pushed -> SELECT COUNT() ... WHERE ... -------------------
 query I
-SELECT COUNT(*) FROM sf.Account WHERE Name = 'Acme';
+SELECT COUNT(*) FROM sf.Account WHERE Id = '001000000000001AAA';
 ----
 54321
 
 query T
 SELECT soql FROM salesforce_last_soql();
 ----
-SELECT COUNT() FROM Account WHERE Name = 'Acme'
+SELECT COUNT() FROM Account WHERE Id = '001000000000001AAA'
 
 # --- SELECT 1 / EXISTS-style (zero real columns) also count-pushes -----------
 query I

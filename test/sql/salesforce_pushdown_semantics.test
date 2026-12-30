@@ -1,0 +1,169 @@
+# name: test/sql/salesforce_pushdown_semantics.test
+# description: v0.24.1 - predicates whose SOQL meaning differs from SQL stay residual (mocked)
+# group: [salesforce]
+#
+# SOQL text comparisons are case-insensitive and follow the org collation, SOQL
+# `!=` also returns NULLs, and SOQL datetime literals carry whole seconds only.
+# Such predicates must either stay out of the SOQL or be pushed as a SUPERSET
+# and re-applied by DuckDB. The mock ignores the SOQL and returns every row, so
+# each case asserts both the generated SOQL and the (correctly filtered) result.
+
+require salesforce
+
+# Offline mock-only file: clear the runner's default "HTTP"/"Unable to connect"
+# skip list so an extension error mentioning HTTP fails the test (#98).
+set ignore_error_messages
+
+statement ok
+SET sf_mock_token_status = 200;
+
+statement ok
+SET sf_mock_token_body = '{"access_token":"AT","instance_url":"https://x.my.salesforce.com"}';
+
+statement ok
+SET sf_mock_describe_body = '{"name":"Account","fields":[{"name":"Id","type":"id","nillable":false,"filterable":true},{"name":"Name","type":"string","nillable":true,"filterable":true},{"name":"Amount","type":"double","nillable":true,"filterable":true},{"name":"Ts","type":"datetime","nillable":true,"filterable":true},{"name":"IsActive","type":"boolean","nillable":false,"filterable":true}]}';
+
+statement ok
+SET sf_mock_query_body = '{"done":true,"records":[{"Id":"001","Name":"Acme","Amount":10,"Ts":"2026-01-01T10:00:00.000+0000","IsActive":true},{"Id":"002","Name":"ACME","Amount":null,"Ts":"2026-01-01T10:00:00.500+0000","IsActive":false},{"Id":"003","Name":"Globex","Amount":5,"Ts":"2026-01-01T10:00:01.000+0000","IsActive":true}]}';
+
+statement ok
+ATTACH 'salesforce://production' AS sf (TYPE salesforce, client_id 'c', client_secret 's', refresh_token 'r');
+
+# --- A1: text `=` is pushed as a superset and re-applied (case-sensitive) ---
+query I
+SELECT Id FROM sf.Account WHERE Name = 'Acme' ORDER BY Id;
+----
+001
+
+query I
+SELECT soql LIKE '%WHERE Name = ''Acme''%' FROM salesforce_last_soql();
+----
+true
+
+# --- A1: text `!=` would drop 'ACME' server-side -> never pushed ------------
+query I
+SELECT Id FROM sf.Account WHERE Name != 'Acme' ORDER BY Id;
+----
+002
+003
+
+query I
+SELECT soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# --- A3: text ranges follow the org collation -> never pushed ---------------
+query I
+SELECT Id FROM sf.Account WHERE Name > 'B' ORDER BY Id;
+----
+003
+
+query I
+SELECT soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+query I
+SELECT Id FROM sf.Account WHERE Name BETWEEN 'A' AND 'B' ORDER BY Id;
+----
+001
+002
+
+query I
+SELECT soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# --- A2: `!=` on a nillable field also returns NULLs in SOQL -> superset ----
+query I
+SELECT Id FROM sf.Account WHERE Amount != 10 ORDER BY Id;
+----
+003
+
+query I
+SELECT soql LIKE '%WHERE Amount != 10%' FROM salesforce_last_soql();
+----
+true
+
+# --- A4: fractional-second datetime bounds are widened outward --------------
+query I
+SELECT Id FROM sf.Account WHERE Ts = TIMESTAMP '2026-01-01 10:00:00.5' ORDER BY Id;
+----
+002
+
+query I
+SELECT soql LIKE '%(Ts >= 2026-01-01T10:00:00Z AND Ts <= 2026-01-01T10:00:01Z)%' FROM salesforce_last_soql();
+----
+true
+
+query I
+SELECT Id FROM sf.Account WHERE Ts > TIMESTAMP '2026-01-01 10:00:00.2' ORDER BY Id;
+----
+002
+003
+
+query I
+SELECT soql LIKE '%WHERE Ts >= 2026-01-01T10:00:00Z%' FROM salesforce_last_soql();
+----
+true
+
+query I
+SELECT Id FROM sf.Account WHERE Ts < TIMESTAMP '2026-01-01 10:00:00.7' ORDER BY Id;
+----
+001
+002
+
+query I
+SELECT soql LIKE '%WHERE Ts <= 2026-01-01T10:00:01Z%' FROM salesforce_last_soql();
+----
+true
+
+query I
+SELECT Id FROM sf.Account WHERE Ts != TIMESTAMP '2026-01-01 10:00:00.5' ORDER BY Id;
+----
+001
+003
+
+query I
+SELECT soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# whole-second bounds stay exact (unchanged): SOQL is the plain comparison
+statement ok
+SELECT Id FROM sf.Account WHERE Ts >= TIMESTAMP '2026-01-01 10:00:01';
+
+query I
+SELECT soql LIKE '%WHERE Ts >= 2026-01-01T10:00:01Z%' FROM salesforce_last_soql();
+----
+true
+
+# --- A5: no range comparisons on booleans ----------------------------------
+query I
+SELECT Id FROM sf.Account WHERE IsActive > false ORDER BY Id;
+----
+001
+003
+
+query I
+SELECT soql NOT LIKE '%IsActive%' OR soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# --- B1: done=false without nextRecordsUrl is an error, not a short result --
+statement ok
+SET sf_mock_query_body = '{"done":false,"records":[{"Id":"001","Name":"Acme","Amount":10,"Ts":null,"IsActive":true}]}';
+
+statement error
+SELECT Id FROM sf.Account;
+----
+done=false but no nextRecordsUrl
+
+# --- B1: a cursor pointing off the instance is refused ---------------------
+statement ok
+SET sf_mock_query_body = '{"done":false,"nextRecordsUrl":"https://evil.example.com/services/data/v60.0/query/X-2000","records":[{"Id":"001","Name":"Acme","Amount":10,"Ts":null,"IsActive":true}]}';
+
+statement error
+SELECT Id FROM sf.Account;
+----
+unexpected nextRecordsUrl

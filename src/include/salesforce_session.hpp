@@ -147,6 +147,9 @@ public:
 	// authenticated GET with 401 -> refresh -> retry. The caller owns
 	// pagination state + loop guards (the lazy scan in #11 uses this).
 	SalesforceQueryPage FetchPage(const string &path);
+	// Validate a page cursor: done=false needs a cursor; a cursor must be a
+	// /services/data/ path on this instance. Throws IOException otherwise.
+	static void CheckNextRecordsUrl(bool done, const string &next);
 
 	// Bulk API 2.0, lazy result streaming (#v0.7 §8). BulkStartJob creates the
 	// query job and polls to JobComplete (Failed/Aborted -> clean error), then

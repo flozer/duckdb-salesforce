@@ -342,6 +342,7 @@ bool SalesforceSession::ToolingDescribe(const vector<string> &objects,
 			}
 			bool done = sfjson::GetBool(resp.body, "done", true);
 			string next = sfjson::GetString(resp.body, "nextRecordsUrl");
+			CheckNextRecordsUrl(done, next);
 			if (done || next.empty()) {
 				break;
 			}
@@ -537,8 +538,24 @@ SalesforceQueryPage SalesforceSession::FetchPage(const string &path) {
 		pg.records.push_back(std::move(rec));
 	}
 	pg.done = sfjson::GetBool(body, "done", true);
-	pg.next_path = sfjson::GetString(body, "nextRecordsUrl"); // opaque; used verbatim
+	pg.next_path = sfjson::GetString(body, "nextRecordsUrl"); // opaque cursor
+	CheckNextRecordsUrl(pg.done, pg.next_path);
 	return pg;
+}
+
+void SalesforceSession::CheckNextRecordsUrl(bool done, const string &next) {
+	// A cursor is a path on the SAME instance; anything else (an absolute URL,
+	// another host) would send the bearer token elsewhere. And `done:false`
+	// without a cursor means rows are missing: fail instead of returning a
+	// silently short result.
+	if (!done && next.empty()) {
+		throw IOException("salesforce: query response has done=false but no nextRecordsUrl - the result would be "
+		                  "incomplete, so the query was aborted.");
+	}
+	if (!next.empty() && !StringUtil::StartsWith(next, "/services/data/")) {
+		throw IOException("salesforce: unexpected nextRecordsUrl (not a /services/data/ path on this instance) - "
+		                  "the query was aborted.");
+	}
 }
 
 string SalesforceSession::RunReport(const string &report_id) {

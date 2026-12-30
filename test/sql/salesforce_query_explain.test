@@ -34,14 +34,14 @@ statement ok
 ATTACH 'salesforce://org' AS sf (TYPE salesforce, client_id 'c', client_secret 's', refresh_token 'r');
 
 # --- pushed filter: role=filter, pushed=true, reason=pushed_to_soql -----------
-query I
+# Text `=` is pushed but kept residual (SOQL compares text case-insensitively),
+# so DuckDB re-applies it and the mock row 'RestRow' is filtered out.
+statement ok
 SELECT Name FROM sf.Account WHERE Name = 'Acme';
-----
-RestRow
 
 query I
 SELECT object_name = 'Account' AND field_name = 'Name' AND role = 'filter'
-   AND pushed AND NOT residual AND reason = 'pushed_to_soql'
+   AND pushed AND residual AND reason = 'pushed_to_soql'
    AND resolved AND filterable
 FROM salesforce_query_explain()
 WHERE role = 'filter';
@@ -57,9 +57,9 @@ WHERE role = 'projection';
 ----
 true
 
-# query_cost() still works alongside (unchanged shape)
+# query_cost() still works alongside; a superset filter counts as residual
 query I
-SELECT pushed_filters = 1 AND residual_filters = 0 FROM salesforce_query_cost();
+SELECT pushed_filters = 0 AND residual_filters = 1 AND where_pushed <> '' FROM salesforce_query_cost();
 ----
 true
 
@@ -108,7 +108,7 @@ true
 
 # --- metadata unavailable: catalog detached after scan -> degrade, no error ---
 query I
-SELECT Name FROM sf.Account WHERE Name = 'Acme';
+SELECT Name FROM sf.Account WHERE Id = '001000000000001AAA';
 ----
 RestRow
 
