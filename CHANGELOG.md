@@ -12,6 +12,20 @@ project does not yet follow strict Semantic Versioning (see
 release that was purely a provenance/version-metadata fix, not a semver patch
 in the strict sense).
 
+## [v0.24.1](docs/RELEASE_NOTES_v0.24.1.md) — 2026-12-30
+
+- **Correctness:** comparisons whose SOQL meaning differs from SQL are no
+  longer trusted as exact. Text `=` is pushed as a superset and re-applied by
+  DuckDB (SOQL text comparison is case-insensitive); text `<>`/ranges and
+  boolean ranges are not pushed; `<>` on a nillable field and fractional-second
+  datetime bounds are pushed as supersets. Id/reference, numeric, date and
+  whole-second datetime comparisons are unchanged.
+- **Pagination:** `done:false` without `nextRecordsUrl` is an error, and a
+  cursor that is not a `/services/data/` path on the instance is refused.
+- Queries with such a residual filter no longer use the transparent
+  `COUNT`/`MIN`/`MAX` pushdown; `salesforce_aggregate()` keeps it server-side.
+- Ported from ODBForce's documented deviations; new offline test.
+
 ## [v0.24.0](docs/RELEASE_NOTES_v0.24.0.md) — 2026-12-21
 
 - **New credential source `auth_source 'sf_cli'`** (PR #103, closes #99;
