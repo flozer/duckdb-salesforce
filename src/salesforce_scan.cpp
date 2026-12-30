@@ -37,6 +37,27 @@
 
 namespace duckdb {
 
+void ApplySoqlWrappers(ClientContext &context, vector<SalesforceField> &fields) {
+	Value v;
+	const bool currency = context.TryGetCurrentSetting("sf_convert_currency", v) && !v.IsNull() && v.GetValue<bool>();
+	const bool labels = context.TryGetCurrentSetting("sf_picklist_labels", v) && !v.IsNull() && v.GetValue<bool>();
+	for (auto &f : fields) {
+		if (f.is_relationship) {
+			continue;
+		}
+		const string t = StringUtil::Lower(f.sf_type);
+		if (currency && t == "currency") {
+			f.soql_wrap = "convertCurrency";
+		} else if (labels && (t == "picklist" || t == "multipicklist")) {
+			f.soql_wrap = "toLabel";
+		} else {
+			continue;
+		}
+		f.filterable = false;
+		f.sortable = false;
+	}
+}
+
 unique_ptr<FunctionData> SalesforceScanBindData::Copy() const {
 	auto r = make_uniq<SalesforceScanBindData>();
 	r->config = config;
@@ -279,6 +300,8 @@ static unique_ptr<GlobalTableFunctionState> ScanInitGlobal(ClientContext &contex
 				// fields recursively (Account.Name, Account.Owner.Name) —
 				// over-fetches all scalars at every level.
 				EmitRelationshipSoql(f, f.relationship_name, select_fields);
+			} else if (!f.soql_wrap.empty()) {
+				select_fields.push_back(f.soql_wrap + "(" + f.name + ")");
 			} else {
 				select_fields.push_back(f.name);
 			}
@@ -299,6 +322,15 @@ static unique_ptr<GlobalTableFunctionState> ScanInitGlobal(ClientContext &contex
 		}
 		base64_field = FindProjectedBase64(bind.fields[col], "");
 		if (!base64_field.empty()) {
+			break;
+		}
+	}
+	// A field selected through convertCurrency()/toLabel() reads over REST only
+	// (not verified on Bulk API 2.0 CSV): same guard as a projected blob.
+	string wrapped_field;
+	for (auto col : input.column_ids) {
+		if (col < bind.fields.size() && !bind.fields[col].soql_wrap.empty()) {
+			wrapped_field = bind.fields[col].name;
 			break;
 		}
 	}
@@ -519,6 +551,19 @@ static unique_ptr<GlobalTableFunctionState> ScanInitGlobal(ClientContext &contex
 		if (effective == "bulk") {
 			effective = "rest";
 			reason = StringUtil::Format("auto: bulk-incompatible (projected base64 field '%s') -> rest", base64_field);
+		}
+	}
+	if (!wrapped_field.empty()) {
+		if (transport == "bulk") {
+			throw BinderException("field '%s' is read through convertCurrency()/toLabel() "
+			                      "(sf_convert_currency / sf_picklist_labels), which is REST-only; "
+			                      "use 'rest' or 'auto'.",
+			                      wrapped_field);
+		}
+		if (effective == "bulk") {
+			effective = "rest";
+			reason =
+			    StringUtil::Format("auto: bulk-incompatible (convertCurrency/toLabel on '%s') -> rest", wrapped_field);
 		}
 	}
 	SetLastTransport(effective, est_rows, reason);

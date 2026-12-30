@@ -61,6 +61,12 @@ struct SalesforceScanBindData : public FunctionData {
 	bool Equals(const FunctionData &other) const override;
 };
 
+// Mark the fields a scan selects through a SOQL function (sf_convert_currency:
+// convertCurrency() on currency fields; sf_picklist_labels: toLabel() on
+// picklist / multipicklist fields). Marked fields lose filterable/sortable so
+// no predicate or aggregate on them is pushed. Top-level fields only.
+void ApplySoqlWrappers(ClientContext &context, vector<SalesforceField> &fields);
+
 // The catalog scan TableFunction. Used only via the catalog (bind_data is
 // pre-built by GetScanFunction); calling it standalone is unsupported.
 TableFunction GetSalesforceScanFunction();

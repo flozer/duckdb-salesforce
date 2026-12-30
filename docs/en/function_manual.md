@@ -108,7 +108,7 @@ Parameters:
 | Parameter | Required | Default | Meaning |
 |---|---|---|---|
 | `TYPE salesforce` | yes | — | Selects this storage extension |
-| `auth_source` | no | `'options'` | Where credentials come from: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'`, or `'sf_cli'` |
+| `auth_source` | no | `'options'` | Where credentials come from: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'`, `'sf_cli'`, or `'client_credentials'` |
 | `client_id` | with `'options'` / `'jwt'` | — | Connected App consumer key (the JWT issuer for `'jwt'`) |
 | `client_secret` | no | — | Connected App consumer secret (omit for public connected apps without a secret) |
 | `refresh_token` | with `'options'` | — | OAuth refresh token for the read user |
@@ -231,7 +231,32 @@ described above.
   certificate ("Use digital signatures") JWT setup. The token exchange fails
   otherwise.
 
-The `api_version` option works in all five modes. With `'env'`, `'sfdx_url'`,
+- **`'client_credentials'`** (since v0.25.0): the OAuth 2.0 client
+  credentials flow, for server and CI use with no user login and no refresh
+  token. The connected app runs as the "Run As" user configured in its
+  policies. The extension POSTs `grant_type=client_credentials` with
+  `client_id` and `client_secret` to `<login_url>/services/oauth2/token` and,
+  on a `401`, simply requests a new token. Each value comes from the `ATTACH`
+  option or, when absent, from `SF_CLIENT_ID`, `SF_CLIENT_SECRET` and
+  `SF_LOGIN_URL`. `login_url` is **required** and must be the org's My Domain
+  URL: Salesforce rejects this flow on `login.salesforce.com` and
+  `test.salesforce.com`.
+
+  ```sql
+  ATTACH 'salesforce://acme' AS sf (
+    TYPE salesforce,
+    auth_source   'client_credentials',
+    client_id     'YOUR_CONSUMER_KEY',
+    client_secret 'YOUR_CONSUMER_SECRET',
+    login_url     'https://acme.my.salesforce.com'
+  );
+  ```
+
+  **Prerequisite:** in the connected app, enable "Enable Client Credentials
+  Flow" and set a "Run As" user (an integration user with only the access the
+  pipeline needs).
+
+The `api_version` option works in all six modes. With `'env'`, `'sfdx_url'`,
 `'jwt'`, and `'sf_cli'` you do not pass the refresh-token credential options at
 all.
 
@@ -979,6 +1004,41 @@ WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
   AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
 
 SELECT bulk_polls FROM salesforce_query_cost();
+```
+
+### `sf_convert_currency` and `sf_picklist_labels`
+
+#### What they do
+
+Since v0.25.0. Change how two kinds of fields are read:
+
+- `sf_convert_currency = true`: currency fields are selected as
+  `convertCurrency(Field)`, so a multi-currency org returns every amount in
+  the user's currency instead of each record's own currency.
+- `sf_picklist_labels = true`: picklist and multi-select picklist fields are
+  selected as `toLabel(Field)`, so you get the translated label (as shown in
+  the UI, in the user's language) instead of the stored API value.
+
+#### How it works
+
+- Type: `BOOLEAN`
+- Default: `false` (both)
+
+The column name and type do not change. Because the returned value is no
+longer the stored value Salesforce filters on, predicates on an affected field
+stay in DuckDB (filter by the converted amount or by the label), and MIN/MAX on
+it are not pushed to the server. Predicates on other fields push as usual.
+These reads use REST: `auto` stays on REST, and a forced `bulk` fails with a
+clear error. Applies to catalog tables and `salesforce_scan`; parent
+relationship STRUCT fields are not affected.
+
+#### Daily use
+
+```sql
+SET sf_convert_currency = true;
+SET sf_picklist_labels = true;
+
+SELECT Name, StageName, Amount FROM sf.Opportunity WHERE StageName = 'Fechado Ganho';
 ```
 
 ### `sf_bulk_require_predicate`

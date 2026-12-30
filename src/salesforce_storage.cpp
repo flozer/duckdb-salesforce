@@ -91,12 +91,13 @@ public:
 		return TableStorageInfo();
 	}
 
-	TableFunction GetScanFunction(ClientContext &, unique_ptr<FunctionData> &bind_data) override {
+	TableFunction GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data) override {
 		auto data = make_uniq<SalesforceScanBindData>();
 		data->config = config_;
 		data->token = token_;
 		data->object = sf_compat::name_of(name);
 		data->fields = fields_;
+		ApplySoqlWrappers(context, data->fields);
 		data->column_names = column_names_;
 		data->column_types = column_types_;
 		data->catalog_alias = sf_compat::name_of(ParentCatalog().GetName()); // #v1.6 query_explain

@@ -17,6 +17,11 @@ struct SalesforceField {
 	bool filterable = false;
 	bool sortable = false;
 	bool unknown_type = false; // sf_type not recognised -> mapped to VARCHAR
+	// SOQL function the field is selected through ("" | "convertCurrency" |
+	// "toLabel"), set per scan from sf_convert_currency / sf_picklist_labels.
+	// A wrapped field is neither filterable nor sortable: its returned value is
+	// not the stored value SOQL filters and aggregates on.
+	string soql_wrap;
 
 	// Parent relationship (#v0.6 §7). For a `reference` field, describe carries
 	// the relationship name + target object(s). When relationship expansion is

@@ -21,8 +21,9 @@ class ClientContext;
 // Which OAuth grant the token exchange uses. Selected by auth_source during
 // parse; drives SalesforceAuth::AcquireToken.
 enum class SalesforceAuthMethod {
-	kRefreshToken, // refresh-token flow (options / env / sfdx_url sources)
-	kJwt           // JWT bearer flow (auth_source = 'jwt')
+	kRefreshToken,     // refresh-token flow (options / env / sfdx_url sources)
+	kJwt,              // JWT bearer flow (auth_source = 'jwt')
+	kClientCredentials // client credentials flow (auth_source = 'client_credentials')
 };
 
 struct SalesforceConfig {

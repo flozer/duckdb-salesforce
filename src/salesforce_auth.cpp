@@ -229,6 +229,17 @@ SalesforceTokenSet SalesforceAuth::AcquireToken(const SalesforceConfig &config, 
 	if (config.auth_method == SalesforceAuthMethod::kJwt) {
 		return ExchangeJwtBearer(config, client);
 	}
+	if (config.auth_method == SalesforceAuthMethod::kClientCredentials) {
+		// Body carries the secret — never logged anywhere. Re-run on a 401
+		// like JWT (there is no refresh token).
+		HttpRequest req;
+		req.url = TrimTrailingSlash(config.login_url) + "/services/oauth2/token";
+		req.headers = {{"Content-Type", "application/x-www-form-urlencoded"}, {"Accept", "application/json"}};
+		req.body = "grant_type=client_credentials&client_id=" + FormEncode(config.client_id) +
+		           "&client_secret=" + FormEncode(config.client_secret);
+		HttpResponse resp = client.Post(req);
+		return HandleTokenResponse(resp, req.url);
+	}
 	return ExchangeRefreshToken(config, client);
 }
 

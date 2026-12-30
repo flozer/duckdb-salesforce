@@ -117,6 +117,7 @@ unique_ptr<SalesforceScanBindData> BuildUserScanBindData(ClientContext &context,
 	data->token = token;
 	data->object = object;
 	data->fields = describe.fields;
+	ApplySoqlWrappers(context, data->fields);
 	for (auto &f : data->fields) {
 		data->column_names.push_back(f.name);
 		data->column_types.push_back(f.duckdb_type);

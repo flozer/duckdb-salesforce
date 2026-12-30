@@ -483,6 +483,17 @@ static void LoadInternal(ExtensionLoader &loader) {
 	// Depth of parent traversal when sf_relationships='parent' (#v1.0): 1
 	// (default, parent only) or 2 (+ grandparent, e.g. Account.Owner.Name as a
 	// nested STRUCT). Capped at 2; single-target only at each hop.
+	config.AddExtensionOption("sf_convert_currency",
+	                          "Select currency fields through SOQL convertCurrency(), returning amounts in "
+	                          "the user's currency (multi-currency orgs; default false). Filters and "
+	                          "MIN/MAX on those fields then run in DuckDB, and the scan uses REST.",
+	                          LogicalType::BOOLEAN, Value::BOOLEAN(false));
+	config.AddExtensionOption("sf_picklist_labels",
+	                          "Select picklist and multi-select picklist fields through SOQL toLabel(), "
+	                          "returning the translated label instead of the stored value (default "
+	                          "false). Filters and MIN/MAX on those fields then run in DuckDB, and the "
+	                          "scan uses REST.",
+	                          LogicalType::BOOLEAN, Value::BOOLEAN(false));
 	config.AddExtensionOption("sf_relationship_depth",
 	                          "Parent traversal depth when sf_relationships='parent': 1 (default, "
 	                          "parent only) or 2 (also grandparent, nested STRUCT). Capped at 2.",

@@ -112,7 +112,7 @@ Parâmetros do `ATTACH`:
 | Parâmetro | Obrigatório | Padrão | Significado |
 |---|---|---|---|
 | `TYPE salesforce` | sim | — | Seleciona esta extensão de armazenamento |
-| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'` ou `'sf_cli'` |
+| `auth_source` | não | `'options'` | De onde o `ATTACH` obtém as credenciais: `'options'`, `'env'`, `'sfdx_url'`, `'jwt'`, `'sf_cli'` ou `'client_credentials'` |
 | `client_id` | com `'options'` / `'jwt'` | — | Consumer key do Connected App (o *issuer* do JWT em `'jwt'`) |
 | `client_secret` | não | — | Consumer secret do Connected App (omita em connected apps públicos, sem secret) |
 | `refresh_token` | com `'options'` | — | Refresh token OAuth do usuário de leitura |
@@ -247,6 +247,31 @@ ATTACH 'salesforce://production' AS sf (
   private_key_file '/path/to/server.key'
 );
 ```
+
+- **`'client_credentials'`** (desde a v0.25.0) — o fluxo OAuth 2.0 *client
+  credentials*, para uso em servidor e CI sem login de usuário e sem refresh
+  token. O connected app roda como o usuário "Run As" configurado nas suas
+  políticas. A extensão faz POST de `grant_type=client_credentials` com
+  `client_id` e `client_secret` em `<login_url>/services/oauth2/token` e, num
+  `401`, apenas pede um token novo. Cada valor vem da opção do `ATTACH` ou, se
+  ausente, de `SF_CLIENT_ID`, `SF_CLIENT_SECRET` e `SF_LOGIN_URL`. O
+  `login_url` é **obrigatório** e deve ser a URL de My Domain da org: o
+  Salesforce recusa esse fluxo em `login.salesforce.com` e
+  `test.salesforce.com`.
+
+  ```sql
+  ATTACH 'salesforce://acme' AS sf (
+    TYPE salesforce,
+    auth_source   'client_credentials',
+    client_id     'YOUR_CONSUMER_KEY',
+    client_secret 'YOUR_CONSUMER_SECRET',
+    login_url     'https://acme.my.salesforce.com'
+  );
+  ```
+
+  **Pré-requisito:** no connected app, ative "Enable Client Credentials Flow"
+  e defina um usuário "Run As" (um usuário de integração só com o acesso de
+  que o pipeline precisa).
 
 Notas de segurança e de erro:
 
@@ -990,6 +1015,42 @@ WHERE CreatedDate >= TIMESTAMP '2024-01-01 00:00:00'
   AND CreatedDate <  TIMESTAMP '2024-02-01 00:00:00';
 
 SELECT bulk_polls FROM salesforce_query_cost();
+```
+
+### `sf_convert_currency` e `sf_picklist_labels`
+
+#### O que fazem
+
+Desde a v0.25.0. Mudam como dois tipos de campo são lidos:
+
+- `sf_convert_currency = true`: campos de moeda são selecionados como
+  `convertCurrency(Campo)`, então uma org com várias moedas devolve todos os
+  valores na moeda do usuário, em vez da moeda de cada registro.
+- `sf_picklist_labels = true`: campos picklist e picklist de seleção múltipla
+  são selecionados como `toLabel(Campo)`, então você recebe o rótulo traduzido
+  (como aparece na interface, no idioma do usuário) em vez do valor de API
+  armazenado.
+
+#### Como funciona
+
+- Tipo: `BOOLEAN`
+- Padrão: `false` (as duas)
+
+O nome e o tipo da coluna não mudam. Como o valor devolvido não é mais o valor
+armazenado pelo qual o Salesforce filtra, predicados sobre um campo afetado
+ficam no DuckDB (filtre pelo valor convertido ou pelo rótulo), e MIN/MAX sobre
+ele não vão para o servidor. Predicados sobre os outros campos seguem com
+pushdown normal. Essas leituras usam REST: `auto` fica no REST, e um `bulk`
+forçado falha com erro claro. Vale para tabelas do catálogo e para
+`salesforce_scan`; campos de STRUCT de relacionamento pai não são afetados.
+
+#### Uso diário
+
+```sql
+SET sf_convert_currency = true;
+SET sf_picklist_labels = true;
+
+SELECT Name, StageName, Amount FROM sf.Opportunity WHERE StageName = 'Fechado Ganho';
 ```
 
 ### `sf_bulk_require_predicate`

@@ -1,0 +1,113 @@
+# name: test/sql/salesforce_soql_wrappers.test
+# description: v0.25.0 - sf_convert_currency (convertCurrency) and sf_picklist_labels (toLabel), mocked
+# group: [salesforce]
+
+require salesforce
+
+# Offline mock-only file: clear the runner's default "HTTP"/"Unable to connect"
+# skip list so an extension error mentioning HTTP fails the test (#98).
+set ignore_error_messages
+
+statement ok
+SET sf_mock_token_status = 200;
+
+statement ok
+SET sf_mock_token_body = '{"access_token":"AT","instance_url":"https://x.my.salesforce.com"}';
+
+statement ok
+SET sf_mock_describe_body = '{"name":"Opportunity","fields":[{"name":"Id","type":"id","nillable":false,"filterable":true},{"name":"Amount","type":"currency","precision":18,"scale":2,"filterable":true,"sortable":true},{"name":"StageName","type":"picklist","filterable":true,"sortable":true},{"name":"Tags__c","type":"multipicklist","filterable":true}]}';
+
+# The mock returns the CONVERTED / LABEL values, as Salesforce would.
+statement ok
+SET sf_mock_query_body = '{"done":true,"records":[{"Id":"006A","Amount":100.00,"StageName":"Fechado Ganho","Tags__c":"A;B"},{"Id":"006B","Amount":250.50,"StageName":"Prospecção","Tags__c":null}]}';
+
+statement ok
+ATTACH 'salesforce://org' AS sf (TYPE salesforce, client_id 'c', client_secret 's', refresh_token 'r');
+
+# --- default: plain fields, filters pushed as before -----------------------
+statement ok
+SELECT Id, Amount, StageName FROM sf.Opportunity WHERE Amount > 100;
+
+query I
+SELECT soql LIKE '%WHERE Amount > 100%' AND soql NOT LIKE '%convertCurrency%' AND soql NOT LIKE '%toLabel%' FROM salesforce_last_soql();
+----
+true
+
+# --- sf_convert_currency: currency fields read through convertCurrency() ----
+statement ok
+SET sf_convert_currency = true;
+
+query II
+SELECT Id, Amount FROM sf.Opportunity WHERE Amount > 100 ORDER BY Id;
+----
+006B	250.50
+
+# the filter is NOT pushed (stored amounts are in the record currency)
+query I
+SELECT contains(soql, 'convertCurrency(Amount)') AND soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# MIN/MAX on a converted field stay local (no server-side MIN(Amount))
+query I
+SELECT max(Amount) FROM sf.Opportunity;
+----
+250.50
+
+query I
+SELECT soql NOT LIKE '%MAX(%' FROM salesforce_last_soql();
+----
+true
+
+# Bulk cannot be forced on a converted field
+statement ok
+SET sf_force_transport = 'bulk';
+
+statement error
+SELECT Amount FROM sf.Opportunity;
+----
+REST-only
+
+statement ok
+SET sf_force_transport = 'rest';
+
+statement ok
+SET sf_convert_currency = false;
+
+# --- sf_picklist_labels: picklists read through toLabel() -------------------
+statement ok
+SET sf_picklist_labels = true;
+
+query III
+SELECT Id, StageName, Tags__c FROM sf.Opportunity WHERE StageName = 'Fechado Ganho' ORDER BY Id;
+----
+006A	Fechado Ganho	A;B
+
+query I
+SELECT contains(soql, 'toLabel(StageName)') AND contains(soql, 'toLabel(Tags__c)') AND soql NOT LIKE '%WHERE%' FROM salesforce_last_soql();
+----
+true
+
+# non-picklist filters still push
+statement ok
+SELECT StageName FROM sf.Opportunity WHERE Amount > 100;
+
+query I
+SELECT contains(soql, 'toLabel(StageName)') AND contains(soql, 'WHERE Amount > 100.00') FROM salesforce_last_soql();
+----
+true
+
+statement ok
+SET sf_picklist_labels = false;
+
+# --- the same applies to salesforce_scan -----------------------------------
+statement ok
+SET sf_picklist_labels = true;
+
+statement ok
+SELECT StageName FROM salesforce_scan('sf', 'Opportunity');
+
+query I
+SELECT soql LIKE '%toLabel(StageName)%' FROM salesforce_last_soql();
+----
+true

@@ -96,6 +96,21 @@ static string RequireOption(const case_insensitive_map_t<string> &opts, const ch
 	return it->second;
 }
 
+// Option if present and non-empty, else the environment variable; never echoes
+// the value (safe for secrets).
+static string OptionOrEnv(const case_insensitive_map_t<string> &opts, ClientContext &context, const char *key,
+                          const char *env) {
+	auto it = opts.find(key);
+	if (it != opts.end() && !Trimmed(it->second).empty()) {
+		return Trimmed(it->second);
+	}
+	string v;
+	if (EnvLookup(context, env, v) && !Trimmed(v).empty()) {
+		return Trimmed(v);
+	}
+	throw BinderException("salesforce ATTACH: missing '%s' (set the option or the %s environment variable).", key, env);
+}
+
 // login_url must be an absolute https:// URL with a host. The value is not a
 // secret, so it is safe to include in the error message.
 static void ValidateLoginUrl(const string &url) {
@@ -387,9 +402,25 @@ SalesforceConfig SalesforceConfig::ParseAndValidate(const string &path, AttachIn
 		} else {
 			cfg.login_url = kDefaultLoginUrl;
 		}
+	} else if (auth_source == "client_credentials") {
+		// OAuth client credentials flow: the connected app runs as its configured
+		// "Run As" user; no refresh token, no user login. Salesforce only accepts
+		// it on the org's My Domain URL, so login_url is required. Each value comes
+		// from the option, else from the SF_* environment variable.
+		cfg.auth_method = SalesforceAuthMethod::kClientCredentials;
+		cfg.client_id = OptionOrEnv(opts, context, "client_id", "SF_CLIENT_ID");
+		cfg.client_secret = OptionOrEnv(opts, context, "client_secret", "SF_CLIENT_SECRET");
+		cfg.login_url = OptionOrEnv(opts, context, "login_url", "SF_LOGIN_URL");
+		ValidateLoginUrl(cfg.login_url);
+		if (StringUtil::Contains(StringUtil::Lower(cfg.login_url), "login.salesforce.com") ||
+		    StringUtil::Contains(StringUtil::Lower(cfg.login_url), "test.salesforce.com")) {
+			throw BinderException("salesforce ATTACH (client_credentials): 'login_url' must be the org's My "
+			                      "Domain URL (https://<domain>.my.salesforce.com); Salesforce rejects this "
+			                      "flow on login.salesforce.com / test.salesforce.com.");
+		}
 	} else {
 		throw BinderException("salesforce ATTACH: 'auth_source' must be 'options', 'env', "
-		                      "'sfdx_url', 'jwt', or 'sf_cli' (got: '%s').",
+		                      "'sfdx_url', 'jwt', 'sf_cli', or 'client_credentials' (got: '%s').",
 		                      auth_source);
 	}
 
