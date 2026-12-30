@@ -12,6 +12,18 @@ project does not yet follow strict Semantic Versioning (see
 release that was purely a provenance/version-metadata fix, not a semver patch
 in the strict sense).
 
+## [v0.25.0](docs/RELEASE_NOTES_v0.25.0.md) — 2026-12-30
+
+- **`auth_source 'client_credentials'`**: OAuth client credentials flow for
+  servers and CI (no user login, no refresh token); `login_url` must be the
+  org's My Domain URL.
+- **`sf_convert_currency`**: currency fields read through `convertCurrency()`
+  (amounts in the user's currency).
+- **`sf_picklist_labels`**: picklist fields read through `toLabel()`
+  (translated labels).
+- Both settings default to `false`; predicates and MIN/MAX on affected fields
+  run in DuckDB, and those scans use REST.
+
 ## [v0.24.1](docs/RELEASE_NOTES_v0.24.1.md) — 2026-12-30
 
 - **Correctness:** comparisons whose SOQL meaning differs from SQL are no
